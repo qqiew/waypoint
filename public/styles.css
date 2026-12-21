@@ -239,7 +239,8 @@ code{font:12.5px var(--mono)}
 .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .mono{font-family:var(--mono);font-size:12.5px;min-height:360px}
 #toasts{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:80;align-items:center;pointer-events:none}
-.toast{background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:4px;font-size:13px;animation:fadein 160ms ease}
+.toast{background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:4px;font-size:13px;animation:fadein 160ms ease;pointer-events:auto;display:flex;gap:16px;align-items:center}
+.toast-act{background:none;border:0;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0}
 .toast.err{background:var(--danger);color:#fff}
 @keyframes fadein{from{opacity:0}}
 #fx{position:fixed;inset:0;pointer-events:none;z-index:90}
@@ -288,3 +289,24 @@ code{font:12.5px var(--mono)}
 #chat-toggle{border-radius:0;height:56px;box-shadow:inset 0 -2px 0 transparent}
 #chat-toggle.on{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
 code.tc{font:12.5px var(--mono);background:var(--raised);padding:1px 4px;border-radius:3px}
+
+/* daily-use additions */
+.startrow{margin-top:20px}
+.startrow .btn.primary{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.welcome{margin:32px 0 0;padding:28px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.welcome h2{font:500 26px/1.2 var(--serif);margin:0 0 8px}
+.welcome p{margin:0 0 20px;max-width:480px}
+.welcome .row{display:flex;gap:10px;flex-wrap:wrap}
+.linkbtn{background:none;border:0;padding:0;font-size:12px;color:var(--muted);cursor:pointer}
+.linkbtn:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.week{display:flex;gap:8px;align-items:flex-end;padding-top:14px}
+.wd{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.wd .wb{height:44px;width:100%;display:flex;align-items:flex-end}
+.wd .wb i{display:block;width:100%;background:color-mix(in srgb,var(--accent) 55%,var(--paper));border-radius:2px 2px 0 0}
+.wd.today span{color:var(--ink);font-weight:600}.wd.today .wb i{background:var(--accent)}
+.wd.fut .wb i{background:var(--rule)}
+.week-line{margin-top:10px}
+.wk-btn{padding-left:0!important;margin-top:4px}
+.rv{padding:10px 0}.rv+.rv{border-top:1px solid var(--rule)}
+.rv .rm{display:flex;align-items:center;gap:8px;margin-top:2px}
+.rv time{color:var(--muted);font-size:12px;margin-right:auto}

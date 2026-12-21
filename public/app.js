@@ -11,7 +11,7 @@ const ls = {
 };
 
 let S = null; // server state
-const ui = { closed: new Set(), editing: null, panelMod: null, pendingRender: false, learnFilter: '', learnQ: '' };
+const ui = { allBadges: false, closed: new Set(), editing: null, panelMod: null, pendingRender: false, learnFilter: '', learnQ: '' };
 
 // ---------- api / toast / fx ----------
 async function api(url, body, method) {
@@ -20,9 +20,16 @@ async function api(url, body, method) {
   if (!r.ok) { toast(j.error || 'Request failed', 'err'); throw new Error(j.error || r.status); }
   return j;
 }
-function toast(msg, kind = '', ms = 3200) {
+function toast(msg, kind = '', ms = 3200, action = null) {
   const el = document.createElement('div');
-  el.className = 'toast ' + kind; el.textContent = msg;
+  el.className = 'toast ' + kind;
+  const sp = document.createElement('span'); sp.textContent = msg; el.append(sp);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-act'; b.textContent = action.label;
+    b.addEventListener('click', () => { el.remove(); action.fn(); });
+    el.append(b);
+  }
   $('#toasts').append(el);
   setTimeout(() => el.remove(), ms);
 }
@@ -52,6 +59,16 @@ async function refresh() {
   renderAll();
 }
 const act = async (url, body) => { await api(url, body); await refresh(); };
+// Delete, then offer Undo when the server returns a token.
+async function delUndo(url, body, msg, after) {
+  const r = await api(url, body);
+  await refresh();
+  if (after) after();
+  if (!r?.undo) return;
+  toast(msg, '', 8000, { label: 'Undo', fn: async () => {
+    try { const u = await api('/api/undo', { id: r.undo }); await refresh(); if (u?.slug && url === '/api/path/delete') nav(`#/path/${u.slug}`); toast('Restored'); } catch {}
+  } });
+}
 
 // ---------- theme ----------
 function applyTheme(t) {
@@ -135,7 +152,7 @@ function heatmap() {
   // fit as many weeks as the page width allows (12–53)
   const view = document.getElementById('view');
   const avail = Math.min(1040, view ? view.clientWidth : 1040) - 96;
-  const weeks = Math.max(12, Math.min(53, Math.floor(avail / 12)));
+  const weeks = ls.get('wp-heat-year', false) ? Math.max(12, Math.min(53, Math.floor(avail / 12))) : 12;
   const start = new Date(end); start.setDate(start.getDate() - 7 * (weeks - 1) - end.getDay());
   const cells = [], months = [];
   let lastM = -1;
@@ -183,32 +200,85 @@ function suggestions() {
   }
   return { doing, next, quick };
 }
+// ---------- week / review helpers ----------
+const ymd = (d) => d.toLocaleDateString('en-CA');
+function weekBlock() {
+  const days = S.stats.days, now = new Date(); now.setHours(12);
+  const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const wk = [];
+  for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); wk.push({ k: ymd(d), x: days[ymd(d)] || { xp: 0, tasks: 0, minutes: 0, learnings: 0 }, n: d.toLocaleDateString(undefined, { weekday: 'narrow' }) }); }
+  const sum = (f) => wk.reduce((a, d) => a + (d.x[f] || 0), 0), max = Math.max(20, ...wk.map((d) => d.x.xp)), today = ymd(now);
+  const bars = wk.map((d) => `<div class="wd ${d.k === today ? 'today' : ''} ${d.k > today ? 'fut' : ''}" title="${esc(d.k)}: ${d.x.xp} XP"><div class="wb"><i style="height:${d.x.xp ? Math.max(8, Math.round(d.x.xp / max * 100)) : 3}%"></i></div><span>${d.n}</span></div>`).join('');
+  return `<div>${head('This week')}<div class="week">${bars}</div><div class="dim week-line">${sum('tasks')} tasks · ${sum('minutes')} min focus · ${sum('learnings')} learnings this week</div><button class="btn text sm wk-btn" data-act="weekly">Weekly review with Claude</button></div>`;
+}
+const STEPS = [1, 3, 7, 14, 30, 60];
+const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
+const rkey = (l) => `${l.date}|${hash(l.text)}`;
+function dueLearnings() {
+  const rev = ls.get('wp-reviewed', {}), today = new Date(); today.setHours(12, 0, 0, 0);
+  const out = [];
+  for (const l of S.learnings) {
+    const age = Math.floor((today - new Date(l.date + 'T12:00:00')) / 864e5);
+    const step = STEPS.filter((x) => x <= age).pop();
+    if (step && step > (rev[rkey(l)] || 0)) out.push({ ...l, step });
+  }
+  return out.slice(0, 3);
+}
+function reviewBlock() {
+  const due = dueLearnings();
+  if (!due.length) return '';
+  return `<div>${head('Review')}${due.map((l) => `<div class="rv"><div class="rt">${esc(l.text)}</div><div class="rm"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</time><button class="btn text sm" data-act="rv-ok" data-key="${esc(rkey(l))}" data-step="${l.step}">Still clear</button><button class="btn text sm" data-act="rv-quiz" data-text="${esc(l.text)}">Quiz me</button></div></div>`).join('')}</div>`;
+}
+function nextTask() { const s = suggestions(); return s.doing[0] || s.next[0] || null; }
+function startBlock() {
+  if (T.running && T.mode === 'work' && T.task) return `<div class="startrow"><a class="more" href="#/path/${esc(T.task.slug)}">Session running: ${esc(plain(T.task.title))}</a></div>`;
+  const t = nextTask();
+  if (!t) return `<div class="startrow"><button class="btn primary" data-act="new-path">Create a path</button></div>`;
+  return `<div class="startrow"><button class="btn primary" data-act="start-next">Start session: ${titleHtml(t.title)}</button></div>`;
+}
+async function startNext() {
+  if (!S || (T.running && T.mode === 'work')) return;
+  const t = nextTask();
+  if (t) await startPomoOn(t.slug, t.id);
+}
+function welcome() {
+  return `<div class="welcome"><h2>Start with one small step.</h2><p class="muted">Pick something you want to learn. Waypoint turns it into short tasks you can finish in a sitting.</p><div class="row"><button class="btn primary" data-act="welcome-gen">Generate a path with Claude</button><button class="btn" data-act="welcome-tour">Take the 5-minute tour</button></div></div>`;
+}
+function badgesBlock() {
+  const all = ui.allBadges, b = S.stats.badges, got = b.filter((x) => x.got), locked = b.filter((x) => !x.got);
+  const rows = got.map((x) => `<div class="badge" title="${esc(x.desc)}"><i></i><span>${esc(x.name)}</span></div>`).join('')
+    + (all ? locked.map((x) => `<div class="badge locked" title="${esc(x.desc)}"><i></i><span>${esc(x.name)}</span></div>`) .join('') : locked.slice(0, 2).map((x) => `<div class="badge locked"><i></i><span>Next: ${esc(x.name)}, ${esc(x.desc)}</span></div>`).join(''));
+  return `<div>${head('Badges', locked.length ? `<button class="linkbtn" data-act="all-badges">${all ? 'Fewer' : 'All badges'}</button>` : '')}<div style="padding-top:8px">${rows}</div></div>`;
+}
 function dashboard() {
   const s = S.stats, goal = s.dailyGoal || 60, lp = s.span ? s.into / s.span : 0;
   const now = new Date(), td = s.days[now.toLocaleDateString('en-CA')] || { tasks: 0, pomos: 0 };
   const dateStr = `${now.toLocaleDateString('en-GB', { weekday: 'long' })}, ${now.getDate()} ${now.toLocaleDateString('en-GB', { month: 'long' })}`;
   const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const learn = S.learnings.slice(0, 5), sug = suggestions();
+  const fresh = s.totalXp === 0 && !(S.sessions || []).length, year = ls.get('wp-heat-year', false);
   return `<div class="page">
   <h1>${dateStr}</h1><p class="lede muted">${pl(td.tasks, 'task')} and ${pl(td.pomos, 'pomodoro')} today · ${s.todayXp} of ${goal} XP</p>
-  <div class="stats">
+  ${startBlock()}
+  ${fresh ? welcome() : `<div class="stats">
     <div class="stat"><div class="num">${s.level}<small>${esc(s.title)}</small></div><div class="label">Level<span>${s.into} / ${s.span} XP</span></div></div>
     <div class="stat"><div class="num">${s.streak}<small>day${s.streak === 1 ? '' : 's'}</small></div><div class="label">Streak<span>best ${s.bestStreak}</span></div></div>
     <div class="stat"><div class="num">${s.todayXp}<span class="of">/ ${goal} XP</span></div><div class="label">Today</div><div class="bar"><i style="width:${pct(Math.min(1, s.todayXp / goal))}%"></i></div></div>
     <div class="stat"><div class="num">${s.focusMinutes < 60 ? `${s.focusMinutes}<small>min</small>` : `${(s.focusMinutes / 60).toFixed(1)}<small>hours</small>`}</div><div class="label">Focus<span>${s.pomoCount} pomodoros</span></div></div>
   </div>
-  <div class="sec" style="margin-top:40px">${head('Activity')}${heatmap()}</div>
+  <div class="sec" style="margin-top:40px">${head('Activity', `<button class="linkbtn" data-act="heat-toggle">${year ? 'Show 12 weeks' : 'Show year'}</button>`)}${heatmap()}</div>`}
   <div class="cols">
     <div class="stack">
 ${sug.doing.length ? `<div>${head('Continue')}${sug.doing.map(qwRow).join('')}</div>` : ''}
       <div>${head('Next up')}${sug.next.map(qwRow).join('') || '<div class="empty">All caught up.</div>'}</div>
       <div>${head('Quick wins')}${sug.quick.map(qwRow).join('') || '<div class="empty">Nothing open. Add a path.</div>'}</div>
-      
+      ${reviewBlock()}
     </div>
     <div class="stack">
+      ${weekBlock()}
       <div>${head('Paths')}${S.paths.map((p) => `<a class="pl" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="empty">No paths yet.</div>'}</div>
       <div>${head('Recent learnings')}${learn.map((l) => `<div class="lrow"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</time><div>${esc(l.text)}</div></div>`).join('') || '<div class="empty">Nothing logged yet.</div>'}<a class="more" href="#/learnings">All learnings</a></div>
-      <div>${head('Badges')}<div style="padding-top:8px">${s.badges.map((b) => `<div class="badge ${b.got ? '' : 'locked'}" title="${esc(b.desc)}"><i></i><span>${esc(b.name)}</span></div>`).join('')}</div></div>
+      ${badgesBlock()}
     </div>
   </div></div>`;
 }
@@ -310,7 +380,9 @@ function settingsPage() {
   <div class="frow"><label for="s-model">Claude model</label><div><select id="s-model">${opts}</select></div></div>
   <div class="frow chk"><label for="s-commit">Version history</label><div class="ctl"><input type="checkbox" class="cb" id="s-commit" ${s.autoCommit ? 'checked' : ''}><span class="muted">Keep an undo history of your data folder (uses git)</span></div></div>
   <div class="settings-actions"><button class="btn primary" data-act="save-settings">Save settings</button></div></div>
-  <div class="sec">${head('Data folder')}<div style="padding-top:12px"><code>${esc(S.dataDir)}</code><div class="dim" style="margin-top:4px">Plain markdown files. Edit them anywhere; Waypoint updates live.</div></div></div>
+  <div class="sec">${head('Data folder')}<div style="padding-top:12px"><code>${esc(S.dataDir)}</code><div class="dim" style="margin-top:4px">Plain markdown files. Edit them anywhere; Waypoint updates live.</div>
+  ${/\/(Desktop|Documents|Downloads)\//.test(S.dataDir) ? '<div class="dim" style="margin-top:8px">macOS protects this folder, so it may ask Waypoint for access after updates. A folder like ~/Waypoint avoids that.</div>' : ''}
+  ${NATIVE ? '<div class="row" style="margin-top:12px;display:flex;gap:8px"><button class="btn" data-act="data-change">Change…</button><button class="btn text" data-act="data-reveal">Reveal in Finder</button></div>' : '<div class="dim" style="margin-top:8px">Run with WAYPOINT_DATA=/path/to/folder to use another folder.</div>'}</div></div>
   <div class="sec">${head('How XP works')}<div class="dim" style="padding:12px 0 4px">Level N starts at 50·N·(N−1) XP.</div><table class="xp">${[['#easy task', x.easy], ['#short task', x.short], ['Other task', x.normal], ['#deep task', x.deep], ['Pomodoro (25 min)', x.pomodoro], ['Learning logged', x.learning], ['Path completed', x.pathComplete]].map(([a, b]) => `<tr><td>${a}</td><td>+${b} XP</td></tr>`).join('')}</table></div></div>`;
 }
 
@@ -329,6 +401,10 @@ function confirmModal(msg, okLabel = 'Delete') {
     const b = modal(`<h2>Are you sure?</h2><p>${esc(msg)}</p><div class="acts-r"><button class="btn text" data-m="no">Cancel</button><button class="btn primary" data-m="yes">${esc(okLabel)}</button></div>`);
     b.addEventListener('click', (e) => { const m = e.target.closest('[data-m]'); if (m) { closeModal(); res(m.dataset.m === 'yes'); } });
   });
+}
+function sizeFor(t) {
+  const [m, lo, hi] = /^15 /.test(t) ? ['3–4', 12, 16] : /^30 /.test(t) ? ['4–5', 16, 22] : ['5–6', 22, 30];
+  return `${m} modules, about ${lo}–${hi} tasks. Keep the path to about ${hi} tasks: it's better to finish a small path and extend it later than to abandon a big one.`;
 }
 function newPathModal() {
   const b = modal(`<h2>New path</h2><div class="tabs"><button class="on" data-tab="blank">Blank</button><button data-tab="gen">Generate with Claude</button></div>
@@ -508,18 +584,28 @@ document.addEventListener('click', async (e) => {
     else if (a === 'edit') { e.stopPropagation(); ui.editing = ui.editing === d.ed ? null : d.ed; if (d.ed.startsWith('mnote')) ui.closed.delete(route().slug + d.ed.slice(6)); renderView(); }
     else if (a === 'cancel-ed') { ui.editing = null; renderView(); }
     else if (a === 'save-ed') await saveEditor($('[data-editor]'));
-    else if (a === 'del-note') await act('/api/note/delete', { slug: route().slug, line: Number(d.line) });
-    else if (a === 'del-task') { if (await confirmModal('Delete this task (and its subtasks/notes)?')) { detachIf(d.slug, d.id, true); await act('/api/task', { slug: d.slug, id: d.id, action: 'delete' }); } }
+    else if (a === 'del-note') await delUndo('/api/note/delete', { slug: route().slug, line: Number(d.line) }, 'Note deleted');
+    else if (a === 'del-task') { if (await confirmModal('Delete this task (and its subtasks/notes)?')) { detachIf(d.slug, d.id, true); await delUndo('/api/task', { slug: d.slug, id: d.id, action: 'delete' }, 'Task deleted'); } }
     else if (a === 'pomo-task') await startPomoOn(d.slug, d.id);
+    else if (a === 'start-next') await startNext();
+    else if (a === 'heat-toggle') { ls.set('wp-heat-year', !ls.get('wp-heat-year', false)); renderView(); }
+    else if (a === 'all-badges') { ui.allBadges = !ui.allBadges; renderView(); }
+    else if (a === 'welcome-gen') { newPathModal(); document.querySelector('[data-tab=gen]')?.click(); }
+    else if (a === 'welcome-tour') nav('#/path/' + STARTER);
+    else if (a === 'weekly') sendChat('Read my path files in paths/ and learnings.md and write a short review of this week: what got done, what stalled, and a suggested focus for next week. Do not edit any files.', 'Weekly review');
+    else if (a === 'rv-ok') { const r = ls.get('wp-reviewed', {}); r[d.key] = Number(d.step); ls.set('wp-reviewed', r); renderView(); }
+    else if (a === 'rv-quiz') sendChat(`Quiz me on this learning with 2 short questions, one at a time, and wait for my answer: "${d.text}". Do not edit any files.`, `Quiz me: ${d.text.slice(0, 40)}`);
+    else if (a === 'data-change') post({ type: 'chooseDataFolder' });
+    else if (a === 'data-reveal') post({ type: 'revealDataFolder' });
     else if (a === 'breakdown') {
       const p = pathBySlug(d.slug), t = p.modules.flatMap((m) => m.tasks).find((x) => x.id === d.id);
       sendChat(`Break down the task "${plain(t.title)}" in paths/${d.slug}.md into 3–6 small subtasks (5–20 min each, tagged and estimated). Add them as indented subtasks under it.`, `Break down: ${plain(t.title)}`);
     }
-    else if (a === 'extend') sendChat(`Extend the path in paths/${d.slug}.md: add 1–2 further modules that continue naturally from where it ends, following CLAUDE.md exactly. Keep tasks small (5–25 min) with ~Nm and #easy/#short/#deep tags. Reply with a short summary.`, `Extend this path: ${pathBySlug(d.slug)?.title || d.slug}`);
+    else if (a === 'extend') sendChat(`Extend the path in paths/${d.slug}.md: add the next module or two (about 5–10 tasks) building on what's done, following CLAUDE.md exactly. Keep it a small extension, not a big expansion. Keep tasks small (5–25 min) with ~Nm and #easy/#short/#deep tags. Reply with a short summary.`, `Extend this path: ${pathBySlug(d.slug)?.title || d.slug}`);
     else if (a === 'raw') { const { text } = await api('/api/raw?slug=' + encodeURIComponent(d.slug)); modal(`<h2>Edit markdown · ${esc(d.slug)}.md</h2><textarea id="raw-ta" class="mono" spellcheck="false">${esc(text)}</textarea><div class="acts-r"><button class="btn text" data-act="close-modal">Cancel</button><button class="btn primary" data-act="raw-save" data-slug="${esc(d.slug)}">Save</button></div>`, true); }
     else if (a === 'raw-save') { await api('/api/raw', { slug: d.slug, text: $('#raw-ta').value }, 'PUT'); closeModal(); toast('Saved'); await refresh(); }
     else if (a === 'close-modal') closeModal();
-    else if (a === 'del-path') { if (await confirmModal(`Delete path "${pathBySlug(d.slug).title}"? It stays recoverable from the data folder's git history.`)) { await api('/api/path/delete', { slug: d.slug }); nav('#/'); await refresh(); } }
+    else if (a === 'del-path') { if (await confirmModal(`Delete path "${pathBySlug(d.slug).title}"? It stays recoverable from the data folder's git history.`)) { nav('#/'); await delUndo('/api/path/delete', { slug: d.slug }, 'Path deleted'); } }
     else if (a === 'map-node') { ui.panelMod = d.mod; renderView(); }
     else if (a === 'close-panel') { ui.panelMod = null; renderView(); }
     else if (a === 'add-learning') await addLearning();
@@ -530,7 +616,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'np-blank') { const title = $('#np-title').value.trim(); if (!title) return toast('Give it a title', 'err'); const { slug } = await api('/api/path', { title, goal: $('#np-goal').value, why: $('#np-why').value }); closeModal(); await refresh(); nav(`#/path/${slug}`); }
     else if (a === 'np-gen') {
       const topic = $('#g-topic').value.trim(); if (!topic) return toast('Enter a topic', 'err');
-      const msg = `Create a new learning path file in paths/ for: ${topic}. My level: ${$('#g-level').value}. Time available: ${$('#g-time').value}/day. Target: ${$('#g-date').value || 'none'}. Style: ${$('#g-style').value || 'no preference'}. Follow CLAUDE.md exactly: 4–8 modules, small tasks (5–25 min) with ~Nm and #easy/#short/#deep tags, real free resources as links, first module = very easy wins. Reply with a 3-line summary when done.`;
+      const msg = `Create a new learning path file in paths/ for: ${topic}. My level: ${$('#g-level').value}. Time available: ${$('#g-time').value}/day. Target: ${$('#g-date').value || 'none'}. Style: ${$('#g-style').value || 'no preference'}. Follow CLAUDE.md exactly: ${sizeFor($('#g-time').value)} Small tasks (5–25 min) with ~Nm and #easy/#short/#deep tags, real free resources as links, first module = very easy wins. Reply with a 3-line summary when done.`;
       closeModal();
       const before = new Set(S.paths.map((p) => p.slug));
       await sendChat(msg, `Generate a path: ${topic} · ${$('#g-level').value} · ${$('#g-time').value}/day${$('#g-date').value ? ' · by ' + $('#g-date').value : ''}`);
@@ -638,4 +724,5 @@ window.waypointNative = {
   go: (h) => nav(h),
   newPath: () => newPathModal(),
   toggleChat: () => setChat(!chatOpen()),
+  startNext: () => startNext(),
 };
