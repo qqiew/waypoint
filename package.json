@@ -11,6 +11,6 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "mac": "bash mac/build.sh --install --open",
-    "test": "node --check public/app.js && node --test test/"
+    "test": "node --check public/app.js && node --test test/*.test.js"
   }
 }
