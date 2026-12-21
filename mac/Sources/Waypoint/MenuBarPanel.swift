@@ -54,10 +54,24 @@ struct MenuBarPanel: View {
                 HStack(spacing: 8) {
                     Button(t.running ? "Pause" : (t.isActive ? "Resume" : "Start")) { state.toggleTimer() }
                         .buttonStyle(.borderedProminent).tint(Palette.accent)
-                    Button("Skip") { state.skipTimer() }.buttonStyle(.bordered)
-                    Button("Reset") { state.resetTimer() }.buttonStyle(.bordered)
+                    Button("Skip") { state.skipTimer() }
+                        .buttonStyle(.bordered).tint(.primary).foregroundStyle(.primary)
+                    Button("Reset") { state.resetTimer() }
+                        .buttonStyle(.bordered).tint(.primary).foregroundStyle(.primary)
                 }
                 .controlSize(.regular).padding(.top, 6)
+                if state.notifications == .notDetermined || state.notifications == .denied {
+                    HStack(spacing: 8) {
+                        Text("Notifications are off").font(.caption).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button(state.notifications == .notDetermined ? "Allow…" : "Open Settings…") {
+                            if state.notifications == .notDetermined { Notifier.shared.requestPermission() }
+                            else { Notifier.shared.openSystemSettings() }
+                        }
+                        .buttonStyle(.link).font(.caption)
+                    }
+                    .padding(.top, 4)
+                }
             }
             .padding(16)
 

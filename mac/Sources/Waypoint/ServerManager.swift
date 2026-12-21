@@ -48,7 +48,7 @@ final class ServerManager {
     // MARK: lifecycle
     func start() async -> Outcome {
         exited = false
-        if await healthy() { attached = true; return .ready }
+        if await healthy() { attached = true; Log.write("server: attached to existing server"); return .ready }
         attached = false
 
         guard let serverJS = Bundle.main.resourceURL?.appendingPathComponent("server/server.js"),
@@ -78,15 +78,15 @@ final class ServerManager {
         p.environment = env
         p.standardOutput = log
         p.standardError = log
-        var status: Int32 = 0
-        p.terminationHandler = { proc in
-            status = proc.terminationStatus
-            Task { @MainActor [weak self] in self?.exited = true }
+        p.terminationHandler = { [weak self] proc in
+            Log.write("server: exited status \(proc.terminationStatus)")
+            Task { @MainActor in self?.exited = true }
         }
         do { try p.run() } catch {
             return .failed("Couldn't launch /bin/zsh: \(error.localizedDescription)")
         }
         process = p
+        Log.write("server: launched pid \(p.processIdentifier)")
 
         for _ in 0..<75 { // 15 s
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -94,6 +94,7 @@ final class ServerManager {
             if exited { break }
         }
         let tail = Self.logTail()
+        let status: Int32 = p.isRunning ? 0 : p.terminationStatus
         let missingNode = status == 127 || tail.contains("command not found: node") || tail.contains("node: command not found")
         stop()
         if missingNode { return .failed("Node.js wasn't found. Install it with `brew install node`, then try again.") }

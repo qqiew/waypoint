@@ -34,6 +34,7 @@ final class AppState: ObservableObject {
     @Published var timer = TimerState()
     @Published var now = Date()
     @Published var theme: WebTheme = .light
+    @Published var notifications: NotificationState = .unknown
 
     let server = ServerManager()
     let webView: WKWebView
@@ -66,7 +67,11 @@ final class AppState: ObservableObject {
     func boot() {
         guard !booted else { return }
         booted = true
+        Log.write("app boot")
         Notifier.shared.setup()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Notifier.shared.refresh(askIfNeeded: false) }
+        }
         HotKeys.shared.register(keyCode: 13, modifiers: Int(optionKey | cmdKey), id: 1) { [weak self] in self?.toggleMainWindow() }
         HotKeys.shared.register(keyCode: 35, modifiers: Int(optionKey | cmdKey), id: 2) { [weak self] in self?.js("waypointNative.toggle()") }
         startServer()
@@ -77,9 +82,11 @@ final class AppState: ObservableObject {
         Task {
             switch await server.start() {
             case .ready:
+                Log.write("server ready (attached=\(server.attached))")
                 phase = .ready
                 loadUI()
             case .failed(let msg):
+                Log.write("server failed: \(msg)")
                 logTail = ServerManager.logTail()
                 phase = .failed(msg)
             }
@@ -96,9 +103,9 @@ final class AppState: ObservableObject {
 
     func loadUI() { webView.load(URLRequest(url: ServerManager.baseURL)) }
     func reload() { if webView.url == nil { loadUI() } else { webView.reload() } }
-    func webLoadFailed() { if phase == .ready, !server.attached { /* server crashed; let the user retry */ phase = .failed("The server stopped responding."); logTail = ServerManager.logTail() } }
+    func webLoadFailed() { if phase == .ready, !server.attached { /* server crashed; let the user retry */ Log.write("server stopped responding"); phase = .failed("The server stopped responding."); logTail = ServerManager.logTail() } }
 
-    func shutdown() { server.stop() }
+    func shutdown() { Log.write("shutdown"); NSApp.dockTile.badgeLabel = nil; server.stop() }
 
     func chooseDataFolder() {
         NSApp.activate(ignoringOtherApps: true)
@@ -150,7 +157,7 @@ final class AppState: ObservableObject {
             t.remaining = body["remaining"] as? Double ?? 0
             t.total = body["total"] as? Double ?? 0
             t.task = body["task"] as? String
-            if t != timer { timer = t }
+            if t != timer { timer = t; updateBadge() }
         case "theme":
             let th = WebTheme(rawValue: body["theme"] as? String ?? "light") ?? .light
             theme = th
@@ -163,13 +170,22 @@ final class AppState: ObservableObject {
     private func secondTick() {
         guard timer.running else { return }
         now = Date()
+        if Calendar.current.component(.second, from: now) == 0 || NSApp.dockTile.badgeLabel == nil { updateBadge() }
         if let e = timer.endsAt, now >= e, completedFor != e {
             completedFor = e
             complete(mode: timer.mode)
         }
     }
 
+    /// Fallback for a crowded menu bar: remaining minutes on the Dock icon.
+    private func updateBadge() {
+        let label: String? = timer.running ? String(Int((Double(timer.seconds(at: Date())) / 60).rounded(.up))) : nil
+        if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
+    }
+
     private func complete(mode: String) {
+        Log.write("timer complete: \(mode)")
+        NSApp.dockTile.badgeLabel = nil
         NSSound(named: "Glass")?.play()
         Task {
             _ = try? await webView.callAsyncJavaScript("return await window.waypointNative.tick()", contentWorld: .page)
