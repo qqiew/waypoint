@@ -13,7 +13,7 @@ A tiny starter path. Tick things off as you explore — every task earns XP.
 > Easy tasks are worth 10 XP, short ones 15, deep ones 40. A finished pomodoro is 25.
 
 - [ ] Tick this box to complete your first task ~1m #easy
-- [ ] Click the ✎ on this task and add an annotation ~2m #easy
+- [ ] Hover this task, click the pencil and add an annotation ~2m #easy
 - [ ] Switch to the Roadmap and Board views of this path ~2m #easy
 
 ## 2. Focus
