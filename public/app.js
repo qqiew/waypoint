@@ -3,6 +3,7 @@
 const NATIVE = !!window.webkit?.messageHandlers?.waypoint;
 if (NATIVE) document.documentElement.classList.add('native');
 const post = (o) => { try { window.webkit.messageHandlers.waypoint.postMessage(o); } catch {} };
+import { mountGraph } from './graph.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = {
@@ -81,7 +82,7 @@ function applyTheme(t) {
 // ---------- helpers ----------
 const route = () => {
   const h = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (h[0] === 'path') return { name: 'path', slug: h[1], view: ['list', 'map', 'board'].includes(h[2]) ? h[2] : 'list' };
+  if (h[0] === 'path') return { name: 'path', slug: h[1], view: ['list', 'map', 'board', 'graph'].includes(h[2]) ? h[2] : 'list' };
   return { name: h[0] || 'dashboard' };
 };
 const nav = (h) => { location.hash = h; };
@@ -98,6 +99,9 @@ const ICONS = {
   check: '<path d="M3.5 8.5l3 3 6-7"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/>',
   pencil: '<path d="M10.5 3l2.5 2.5L5.5 13H3v-2.5z"/>',
+  expand: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/>',
+  collapse: '<path d="M13 6.5H9.5V3M3 9.5h3.5V13M9.5 6.5L14 2M6.5 9.5L2 14"/>',
+  history: '<path d="M2.5 8a5.5 5.5 0 1 0 1.7-4M2.5 2.5v3h3M8 5v3.2l2 1.3"/>',
   sparkle: '<path d="M8 2.5l1.3 3.7 3.7 1.3-3.7 1.3L8 12.5 6.7 8.8 3 7.5l3.7-1.3z"/>',
 };
 const icon = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -119,12 +123,12 @@ const fmtDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, {
 function renderAll() {
   renderSide(); renderTop();
   const a = document.activeElement;
-  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value && $('#view').contains(a)) { ui.pendingRender = true; return; }
+  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|submit)$/.test(a.type) && a.value && $('#view').contains(a)) { ui.pendingRender = true; return; }
   renderView();
 }
 function renderSide() {
   const r = route();
-  const links = [['', 'Today', 'dashboard'], ['learnings', 'Learnings', 'learnings'], ['settings', 'Settings', 'settings']];
+  const links = [['', 'Today', 'dashboard'], ['graph', 'Graph', 'graph'], ['learnings', 'Learnings', 'learnings'], ['settings', 'Settings', 'settings']];
   $('#nav').innerHTML = links.map(([h, n, k]) => `<a href="#/${h}" class="${r.name === k ? 'on' : ''}">${n}</a>`).join('');
   $('#side-paths').innerHTML = S.paths.map((p) => `<a class="sp ${r.slug === p.slug ? 'on' : ''}" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="dim" style="padding:6px 24px">No paths yet</div>';
 }
@@ -140,8 +144,11 @@ function renderView() {
   if (r.name === 'path') v.innerHTML = pathPage(r);
   else if (r.name === 'learnings') v.innerHTML = learningsPage();
   else if (r.name === 'settings') v.innerHTML = settingsPage();
+  else if (r.name === 'graph') v.innerHTML = graphPage();
   else v.innerHTML = dashboard();
   v.scrollTop = top;
+  const g = v.querySelector('.graph');
+  if (g) mountGraph(g, S, { slug: g.dataset.slug || null, selected: ui.graphSel, onSelect: (id) => { ui.graphSel = id; renderGraphPanel(); } });
   if (ui.editing) { const el = v.querySelector('[data-editor]'); if (el) el.focus(); }
   document.title = timerTitle() || 'Waypoint';
 }
@@ -151,7 +158,7 @@ function heatmap() {
   const days = S.stats.days, end = new Date(); end.setHours(12);
   // fit as many weeks as the page width allows (12–53)
   const view = document.getElementById('view');
-  const avail = Math.min(1040, view ? view.clientWidth : 1040) - 96;
+  const avail = Math.min(600, view ? view.clientWidth - 96 : 600);
   const weeks = ls.get('wp-heat-year', false) ? Math.max(12, Math.min(53, Math.floor(avail / 12))) : 12;
   const start = new Date(end); start.setDate(start.getDate() - 7 * (weeks - 1) - end.getDay());
   const cells = [], months = [];
@@ -168,8 +175,8 @@ function heatmap() {
   return `<div class="heat-wrap"><div class="heat-m" style="grid-template-columns:repeat(${w},10px)">${months.map(([c, n]) => `<span style="grid-column:${c}">${n}</span>`).join('')}</div><div class="heat">${cells.join('')}</div></div>`;
 }
 function qwRow(t) {
-  return `<div class="item"><input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}>
-  <div class="grow"><div class="ttl"><span>${titleHtml(t.title)}</span>${metaHtml(t)}</div></div>
+  return `<div class="item"><input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" aria-label="Mark done" ${t.status === 'done' ? 'checked' : ''}>
+  <div class="grow"><span class="ttl1">${titleHtml(t.title)}</span></div>
   <span class="where">${esc(t.pathTitle)}</span><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}"`)}</span></div>`;
 }
 const head = (label, right = '') => `<div class="sec-head"><span class="label">${label}</span>${right}</div>`;
@@ -209,7 +216,7 @@ function weekBlock() {
   for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); wk.push({ k: ymd(d), x: days[ymd(d)] || { xp: 0, tasks: 0, minutes: 0, learnings: 0 }, n: d.toLocaleDateString(undefined, { weekday: 'narrow' }) }); }
   const sum = (f) => wk.reduce((a, d) => a + (d.x[f] || 0), 0), max = Math.max(20, ...wk.map((d) => d.x.xp)), today = ymd(now);
   const bars = wk.map((d) => `<div class="wd ${d.k === today ? 'today' : ''} ${d.k > today ? 'fut' : ''}" title="${esc(d.k)}: ${d.x.xp} XP"><div class="wb"><i style="height:${d.x.xp ? Math.max(8, Math.round(d.x.xp / max * 100)) : 3}%"></i></div><span>${d.n}</span></div>`).join('');
-  return `<div>${head('This week')}<div class="week">${bars}</div><div class="dim week-line">${sum('tasks')} tasks · ${sum('minutes')} min focus · ${sum('learnings')} learnings this week</div><button class="btn text sm wk-btn" data-act="weekly">Weekly review with Claude</button></div>`;
+  return `<div>${head('This week')}<div class="week">${bars}</div><div class="dim week-line">${sum('tasks')} tasks · ${sum('minutes')} min focus · ${sum('learnings')} learnings</div><button class="btn text sm wk-btn" data-act="weekly">Weekly review with Claude</button></div>`;
 }
 const STEPS = [1, 3, 7, 14, 30, 60];
 const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
@@ -227,14 +234,22 @@ function dueLearnings(limit = 3) {
 function reviewBlock() {
   const due = dueLearnings();
   if (!due.length) return '';
-  return `<div>${head('Review')}${due.map((l) => `<div class="rv"><div class="rt">${esc(l.text)}</div><div class="rm"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</time><button class="btn text sm" data-act="rv-ok" data-key="${esc(rkey(l))}" data-step="${l.step}">Still clear</button><button class="btn text sm" data-act="rv-quiz" data-text="${esc(l.text)}">Quiz me</button></div></div>`).join('')}</div>`;
+  return `<div class="tsec">${head('Review', '<a class="linkbtn" href="#/learnings">All learnings</a>')}${due.map((l) => `<div class="rv"><div class="rt">${esc(l.text)}</div><div class="rm"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</time><button class="btn text sm" data-act="rv-ok" data-key="${esc(rkey(l))}" data-step="${l.step}">Still clear</button><button class="btn text sm" data-act="rv-quiz" data-text="${esc(l.text)}">Quiz me</button></div></div>`).join('')}</div>`;
 }
 function nextTask() { const s = suggestions(); return s.doing[0] || s.next[0] || null; }
-function startBlock() {
-  if (T.running && T.mode === 'work' && T.task) return `<div class="startrow"><a class="more" href="#/path/${esc(T.task.slug)}">Session running: ${esc(plain(T.task.title))}</a></div>`;
-  const t = nextTask();
-  if (!t) return `<div class="startrow"><button class="btn primary" data-act="new-path">Create a path</button></div>`;
-  return `<div class="startrow"><button class="btn primary" data-act="start-next">Start session: ${titleHtml(t.title)}</button></div>`;
+const workRunning = () => !!(T.running && T.mode === 'work' && T.task);
+function upNextBlock(cand) {
+  if (workRunning()) {
+    const rt = T.task, p = pathBySlug(rt.slug), m = p?.modules.find((x) => x.tasks.some((y) => y.id === rt.id)), full = m?.tasks.find((y) => y.id === rt.id);
+    return `<div class="tsec">${head('Up next')}<div class="up"><div class="up-where">${esc([p?.title, m?.title].filter(Boolean).join(' · '))}</div><div class="up-title">${titleHtml(rt.title)}</div>${full ? metaHtml(full) : ''}
+    <div class="up-acts"><span class="up-run">Session running · <b class="up-left">${fmt(remaining())}</b> left</span><a class="btn text" href="#/path/${esc(rt.slug)}">Open path</a></div></div></div>`;
+  }
+  const t = cand.list[cand.i];
+  if (!t) return `<div class="tsec">${head('Up next')}<div class="empty">All caught up. <button class="linkbtn" data-act="new-path">Create a path</button></div></div>`;
+  const p = pathBySlug(t.slug), m = p?.modules.find((x) => x.tasks.some((y) => y.id === t.id));
+  const mins = S.settings?.pomoWork || 25, a = `data-slug="${esc(t.slug)}" data-id="${esc(t.id)}"`;
+  return `<div class="tsec">${head('Up next', cand.list.length > 1 ? `<span class="dim">${cand.i + 1} of ${cand.list.length}</span>` : '')}<div class="up"><div class="up-where">${esc([t.pathTitle, m?.title].filter(Boolean).join(' · '))}</div><div class="up-title">${titleHtml(t.title)}</div>${metaHtml(t)}
+  <div class="up-acts"><button class="btn primary" data-act="start-up" ${a}>Start ${mins}-min session</button><button class="btn text" data-act="toggle" ${a}>Mark done</button>${cand.list.length > 1 ? '<button class="btn text" data-act="up-skip">Skip</button>' : ''}</div></div></div>`;
 }
 async function startNext() {
   if (!S || (T.running && T.mode === 'work')) return;
@@ -245,43 +260,47 @@ function welcome() {
   return `<div class="welcome"><h2>Start with one small step.</h2><p class="muted">Pick something you want to learn. Waypoint turns it into short tasks you can finish in a sitting.</p><div class="row"><button class="btn primary" data-act="welcome-gen">Generate a path with Claude</button><button class="btn" data-act="welcome-tour">Take the 5-minute tour</button></div></div>`;
 }
 function badgesBlock() {
-  const all = ui.allBadges, b = S.stats.badges, got = b.filter((x) => x.got), locked = b.filter((x) => !x.got);
-  const rows = got.map((x) => `<div class="badge" title="${esc(x.desc)}"><i></i><span>${esc(x.name)}</span></div>`).join('')
-    + (all ? locked.map((x) => `<div class="badge locked" title="${esc(x.desc)}"><i></i><span>${esc(x.name)}</span></div>`) .join('') : locked.slice(0, 2).map((x) => `<div class="badge locked"><i></i><span>Next: ${esc(x.name)}, ${esc(x.desc)}</span></div>`).join(''));
-  return `<div>${head('Badges', locked.length ? `<button class="linkbtn" data-act="all-badges">${all ? 'Fewer' : 'All badges'}</button>` : '')}<div style="padding-top:8px">${rows}</div></div>`;
+  const all = ui.allBadges, b = S.stats.badges, got = b.filter((x) => x.got), locked = b.filter((x) => !x.got), nb = locked[0];
+  const list = all ? b.map((x) => `<div class="badge ${x.got ? '' : 'locked'}" title="${esc(x.desc)}"><i></i><span>${esc(x.name)}${x.got ? '' : `, ${esc(x.desc)}`}</span></div>`).join('') : '';
+  return `<div>${head('Badges', `<span class="dim">${got.length} earned</span>`)}${nb ? `<div class="nb"><span class="muted">Next:</span> ${esc(nb.name)} · <span class="muted">${esc(nb.desc)}</span></div>` : '<div class="nb muted">All badges earned.</div>'}${b.length ? `<button class="linkbtn nb-btn" data-act="all-badges">${all ? 'Fewer' : 'All badges'}</button>` : ''}${all ? `<div style="padding-top:8px">${list}</div>` : ''}</div>`;
 }
 function dashboard() {
   const s = S.stats, goal = s.dailyGoal || 60, lp = s.span ? s.into / s.span : 0;
   const now = new Date(), td = s.days[now.toLocaleDateString('en-CA')] || { tasks: 0, pomos: 0 };
   const dateStr = `${now.toLocaleDateString('en-GB', { weekday: 'long' })}, ${now.getDate()} ${now.toLocaleDateString('en-GB', { month: 'long' })}`;
+  const hr = now.getHours(), greet = hr < 12 ? 'Good morning.' : hr < 18 ? 'Good afternoon.' : 'Good evening.';
   const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const learn = S.learnings.slice(0, 5), sug = suggestions();
+  const sug = suggestions(), list = [...sug.doing, ...sug.next];
+  if (ui.upLen !== list.length) { ui.upLen = list.length; ui.upIdx = 0; }
+  const i = Math.min(ui.upIdx || 0, Math.max(0, list.length - 1));
+  const shown = workRunning() ? null : list[i];
+  const rest = list.filter((t) => t !== shown && !(workRunning() && t.slug === T.task.slug && t.id === T.task.id)).slice(0, 4);
   const fresh = s.totalXp === 0 && !(S.sessions || []).length, year = ls.get('wp-heat-year', false);
-  return `<div class="page">
-  <h1>${dateStr}</h1><p class="lede muted">${pl(td.tasks, 'task')} and ${pl(td.pomos, 'pomodoro')} today · ${s.todayXp} of ${goal} XP</p>
-  ${startBlock()}
-  ${fresh ? welcome() : `<div class="stats">
-    <div class="stat"><div class="num">${s.level}<small>${esc(s.title)}</small></div><div class="label">Level<span>${s.into} / ${s.span} XP</span></div></div>
-    <div class="stat"><div class="num">${s.streak}<small>day${s.streak === 1 ? '' : 's'}</small></div><div class="label">Streak<span>best ${s.bestStreak}</span></div></div>
-    <div class="stat"><div class="num">${s.todayXp}<span class="of">/ ${goal} XP</span></div><div class="label">Today</div><div class="bar"><i style="width:${pct(Math.min(1, s.todayXp / goal))}%"></i></div></div>
-    <div class="stat"><div class="num">${s.focusMinutes < 60 ? `${s.focusMinutes}<small>min</small>` : `${(s.focusMinutes / 60).toFixed(1)}<small>hours</small>`}</div><div class="label">Focus<span>${s.pomoCount} pomodoros</span></div></div>
+  const learn = S.learnings.slice(0, 3), reached = s.todayXp >= goal;
+  const summary = td.tasks || td.pomos || s.todayXp ? `${s.todayXp} of ${goal} XP so far. ${pl(td.tasks, 'task')} and ${pl(td.pomos, 'pomodoro')}.` : 'Nothing logged yet today. One small task is enough to keep the streak.';
+  const hours = s.focusMinutes < 60 ? `${s.focusMinutes} min` : `${(s.focusMinutes / 60).toFixed(1)} h`;
+  const date = (d) => esc(new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+  return `<div class="page today">
+  <div class="today-grid">
+  <div class="today-main">
+    <header class="greet"><div class="label">${dateStr}</div><h1>${greet}</h1><p class="lede muted">${summary}</p></header>
+    <div class="goal"><div class="goal-top"><span class="dim">Daily goal</span>${reached ? '<span class="goal-hit">Goal reached</span>' : `<span class="dim">${s.todayXp} / ${goal} XP</span>`}</div><div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(goal, s.todayXp)}"><i style="width:${pct(Math.min(1, s.todayXp / goal))}%"></i></div></div>
+    ${fresh ? welcome() : upNextBlock({ list, i })}
+    ${rest.length || sug.quick.length ? `<div class="tsec">${rest.length ? `${head('Then')}${rest.map(qwRow).join('')}` : ''}${sug.quick.length ? `<div class="quick"><span class="dim">Got 10 minutes?</span>${sug.quick.slice(0, 4).map((t) => `<button class="qchip" data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" title="Start a pomodoro on this">${titleHtml(t.title)}${t.est ? `<span class="dim"> · ${t.est}m</span>` : ''}</button>`).join('')}</div>` : ''}</div>` : ''}
+    ${reviewBlock()}
+    <div class="tsec">${head('Activity', `<button class="linkbtn" data-act="heat-toggle">${year ? 'Show 12 weeks' : 'Show year'}</button>`)}${heatmap()}</div>
   </div>
-  <div class="sec" style="margin-top:40px">${head('Activity', `<button class="linkbtn" data-act="heat-toggle">${year ? 'Show 12 weeks' : 'Show year'}</button>`)}${heatmap()}</div>`}
-  <div class="cols">
-    <div class="stack">
-${sug.doing.length ? `<div>${head('Continue')}${sug.doing.map(qwRow).join('')}</div>` : ''}
-      <div>${head('Next up')}${sug.next.map(qwRow).join('') || '<div class="empty">All caught up.</div>'}</div>
-      <div>${head('Quick wins')}${sug.quick.map(qwRow).join('') || '<div class="empty">Nothing open. Add a path.</div>'}</div>
-      ${reviewBlock()}
-    </div>
-    <div class="stack">
-      ${weekBlock()}
-      <div>${head('Paths')}${S.paths.map((p) => `<a class="pl" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="empty">No paths yet.</div>'}</div>
-      <div>${head('Recent learnings')}${learn.map((l) => `<div class="lrow"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</time><div>${esc(l.text)}</div></div>`).join('') || '<div class="empty">Nothing logged yet.</div>'}<a class="more" href="#/learnings">All learnings</a></div>
-      ${badgesBlock()}
-    </div>
+  <aside class="today-rail">
+    <div>${head('Progress')}<div class="lvl">Level ${s.level} · ${esc(s.title)}</div><div class="bar thin"><i style="width:${pct(lp)}%"></i></div><div class="dim lvl-sub">${s.into} / ${s.span} XP to level ${s.level + 1}</div>
+      <div class="figs"><div><div class="fig">${s.streak}-day streak</div><div class="dim">best ${s.bestStreak}</div></div><div><div class="fig">${hours} focus</div><div class="dim">${pl(s.pomoCount, 'pomodoro')}</div></div></div></div>
+    ${weekBlock()}
+    <div>${head('Paths', '<a class="linkbtn" href="#/graph">Graph</a>')}${S.paths.map((p) => `<a class="pl" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar thin"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="empty">No paths yet.</div>'}</div>
+    <div>${head('Recent learnings', '<a class="linkbtn" href="#/learnings">All learnings</a>')}${learn.map((l) => `<div class="rl"><time>${date(l.date)}</time><div class="rl-t">${esc(l.text)}</div></div>`).join('') || '<div class="empty">Nothing logged yet.</div>'}</div>
+    ${badgesBlock()}
+  </aside>
   </div></div>`;
 }
+setInterval(() => { const el = document.querySelector('.up-left'); if (el && S && T.running) el.textContent = fmt(remaining()); }, 1000);
 
 // ---------- path page ----------
 function annHtml(notes) {
@@ -350,11 +369,31 @@ function pathPage(r) {
   return `<div class="page"><div class="phead"><div style="flex:1;min-width:260px"><h1>${esc(p.title)}</h1><p class="lede">${esc(p.meta.goal || '')}</p></div>
     <div class="acts-r"><button class="btn" data-act="raw" data-slug="${esc(p.slug)}">Edit markdown</button><button class="btn" data-act="extend" data-slug="${esc(p.slug)}">Extend with Claude</button><button class="btn danger" data-act="del-path" data-slug="${esc(p.slug)}">Delete</button></div></div>
     <div class="pprog"><div class="bar big"><i style="width:${pct(p.progress)}%"></i></div><span>${p.done} of ${p.total} · ${pct(p.progress)}%</span></div>
-    <div class="tabs">${[['list', 'List'], ['map', 'Roadmap'], ['board', 'Board']].map(([k, n]) => `<a href="${base}${k}" class="${r.view === k ? 'on' : ''}">${n}</a>`).join('')}</div>
+    <div class="tabs">${[['list', 'List'], ['map', 'Roadmap'], ['graph', 'Graph'], ['board', 'Board']].map(([k, n]) => `<a href="${base}${k}" class="${r.view === k ? 'on' : ''}">${n}</a>`).join('')}</div>
     ${p.error ? `<div class="perr">Parse error: ${esc(p.error)}</div>` : ''}
     ${(p.notes || []).length ? `<div style="margin-top:16px">${annHtml(p.notes)}</div>` : ''}
-    ${r.view === 'map' ? mapView(p) : r.view === 'board' ? boardView(p) : listView(p)}</div>`;
+    ${r.view === 'graph' ? graphBox(p.slug) : r.view === 'map' ? mapView(p) : r.view === 'board' ? boardView(p) : listView(p)}</div>`;
 }
+
+// ---------- graph ----------
+// The canvas is drawn by graph.js; the panel beside it is ordinary app HTML so data-act buttons work.
+const graphBox = (slug) => `<div class="graph-layout"><div class="graph" data-slug="${esc(slug || '')}"></div><div class="sidepanel" id="graph-panel">${graphPanel()}</div></div>`;
+function graphPage() {
+  const tasks = S.paths.flatMap((p) => p.modules.flatMap((m) => m.tasks)), done = tasks.filter((t) => t.status === 'done').length;
+  return `<div class="page wide"><h1>Graph</h1><p class="lede muted">${S.paths.length} paths · ${done} of ${tasks.length} tasks done. Drag to move, scroll to zoom, click a node.</p>${graphBox(null)}</div>`;
+}
+function graphPanel() {
+  const id = ui.graphSel || '', [kind, slug, rest] = id.split('|'), p = slug && pathBySlug(slug);
+  if (!p) return '<div class="hint">Click a node to see it here.</div>';
+  const tRow = (t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}"><div>${titleHtml(t.title)}</div>${metaHtml(t)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`;
+  const open = `<a class="more" href="#/path/${esc(p.slug)}">Open path</a>`;
+  if (kind === 'path') return `<div class="ph"><h3>${esc(p.title)}</h3></div><p class="muted small">${esc(p.meta.goal || '')}</p><div class="pprog"><div class="bar"><i style="width:${pct(p.progress)}%"></i></div><span>${p.done} of ${p.total}</span></div>${open}`;
+  if (kind === 'mod') { const m = p.modules.find((x) => x.id === rest); if (!m) return ''; return `<div class="ph"><h3>${esc(m.title)}</h3></div><div class="label">${esc(p.title)} · ${m.done} of ${m.total}</div>${m.tasks.map(tRow).join('')}${open}`; }
+  if (kind === 'task') { const m = p.modules.find((x) => x.tasks.some((t) => t.id === rest)), t = m?.tasks.find((x) => x.id === rest); if (!t) return ''; return `<div class="label">${esc(p.title)} · ${esc(m.title)}</div>${tRow(t)}${annHtml(t.notes)}${open}`; }
+  if (kind === 'learn') { const l = S.learnings.find((x) => String(x.line) === rest); if (!l) return ''; return `<div class="label">Learning · ${esc(fmtDate(l.date))}</div><p class="serif" style="font-size:16px">${esc(l.text)}</p><a class="more" href="#/learnings">All learnings</a>`; }
+  return '';
+}
+function renderGraphPanel() { const el = $('#graph-panel'); if (el) el.innerHTML = graphPanel(); }
 
 // ---------- learnings ----------
 const PROMPTS = ['What clicked today?', 'Explain one idea as if to a friend.', 'What surprised you?', "What mistake won't you make again?", 'What would you tell yourself from yesterday?'];
@@ -526,9 +565,8 @@ async function startPomoOn(slug, id) {
 }
 
 // ---------- chat ----------
-let msgs = ls.get('wp-chat', []);
+let msgs = [];
 let busy = false, ctrl = null;
-const saveChat = () => ls.set('wp-chat', msgs.slice(-60));
 function mdRender(src) {
   const blocks = [];
   let t = esc(src).replace(/```(\w*)\n?([\s\S]*?)(```|$)/g, (_, l, c) => { blocks.push(`<pre><code>${c.replace(/\n$/, '')}</code></pre>`); return `\u0000${blocks.length - 1}\u0000`; });
@@ -547,32 +585,105 @@ function mdRender(src) {
   return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]).replace(/<p>(<pre>[\s\S]*?<\/pre>)<\/p>/g, '$1');
 }
 const toolLine = (t) => { const [n, ...r] = t.split(' · '); const verb = { Edit: 'edited', MultiEdit: 'edited', Write: 'wrote', Read: 'read', Glob: 'searched', Grep: 'searched' }[n] || n.toLowerCase(); return `${verb}${r.length ? ' ' + r.join(' · ') : ''}`; };
+const CH = { id: null, title: '', usage: null, list: [], tot: null, today: null, hist: false, q: '', sel: null, full: !!ls.get('wp-chat-full', false) };
+const fmtTok = (n) => { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n); };
+const tokOf = (u) => (u ? (u.input || 0) + (u.output || 0) : 0);
+const fromServer = (ms) => (ms || []).map((m) => m.role === 'user' ? { role: 'user', text: m.text, ...(m.display ? { display: m.display } : {}) } : { role: 'claude', text: m.text || '', tools: (m.tools || []).map((t) => `${t.name}${t.detail ? ' · ' + t.detail : ''}`), ...(m.error ? { error: true } : {}), ...(m.usage ? { usage: m.usage } : {}) });
+async function loadChats() {
+  try { const j = await api('/api/chats'); CH.list = j.chats || []; CH.tot = j.usage?.total || null; CH.today = j.usage?.today || null; if (j.current !== undefined) CH.id = j.current; const c = CH.list.find((x) => x.id === CH.id); if (c) { CH.title = c.title; CH.usage = c.usage; } } catch {}
+  if (chatOpen()) renderChat();
+}
+async function loadOne(id) {
+  const j = await api('/api/chats/one?id=' + encodeURIComponent(id));
+  CH.id = j.id; CH.title = j.title || ''; CH.usage = j.usage || null; msgs = fromServer(j.messages);
+}
+async function initChat() {
+  if (!ls.get('wp-chat-adopted', false)) {
+    const old = ls.get('wp-chat', []);
+    if (old.length) { try { await api('/api/chats/adopt', { messages: old.map((m) => ({ role: m.role === 'claude' ? 'assistant' : 'user', text: m.text, ...(m.display ? { display: m.display } : {}) })) }); } catch {} }
+    ls.set('wp-chat', []); ls.set('wp-chat-adopted', true);
+  }
+  await loadChats();
+  const id = S?.chatId || CH.id;
+  if (id) { try { await loadOne(id); } catch { msgs = []; } }
+  if (CH.full && chatOpen()) renderChat();
+}
+const dayKey = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+function histGroups() {
+  const q = CH.q.trim().toLowerCase(), now = dayKey(Date.now()), D = 864e5;
+  const g = { Today: [], Yesterday: [], 'This week': [], Older: [] };
+  for (const c of CH.list.filter((c) => !q || (c.title || '').toLowerCase().includes(q))) {
+    const k = dayKey(c.updated);
+    g[k >= now ? 'Today' : k >= now - D ? 'Yesterday' : k >= now - 6 * D ? 'This week' : 'Older'].push(c);
+  }
+  return g;
+}
+function histRows() {
+  const g = histGroups(), sel = CH.sel;
+  const out = Object.entries(g).filter(([, v]) => v.length).map(([k, v]) => `<div class="hist-grp label">${k}</div>` + v.map((c) => `<div class="hist-row${c.id === CH.id ? ' cur' : ''}" data-act="${sel ? 'chat-pick' : 'chat-open'}" data-id="${esc(c.id)}">${sel ? `<input type="checkbox" class="cb" tabindex="-1" ${sel.has(c.id) ? 'checked' : ''}>` : ''}<div class="hr-main"><div class="hr-title">${esc(c.title || 'Untitled')}</div><div class="hr-meta">${new Date(c.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${c.count} message${c.count === 1 ? '' : 's'} · ${fmtTok(tokOf(c.usage))} tokens</div></div>${sel ? '' : ib('trash', 'Delete chat', `data-act="chat-del" data-id="${esc(c.id)}"`)}</div>`).join('')).join('');
+  return out || `<div class="chat-empty hist-empty">${CH.list.length ? 'No chats match.' : 'No chats yet. Start one below.'}</div>`;
+}
+function histHtml() {
+  const old = CH.list.filter((c) => Date.now() - c.updated > 30 * 864e5).length;
+  return `<div class="hist"><div class="hist-head"><b>Waypoint chats</b><span class="muted">${CH.list.length}</span><span class="grow"></span><button class="linkbtn" data-act="chat-select">${CH.sel ? 'Done' : 'Select'}</button></div>
+  <input id="hist-q" class="hist-q" placeholder="Search chats" value="${esc(CH.q)}">
+  <div class="hist-list">${histRows()}</div>
+  ${CH.sel ? `<div class="hist-bar"><button class="btn danger sm" data-act="chat-del-sel" ${CH.sel.size ? '' : 'disabled'}>Delete ${CH.sel.size}</button><button class="btn text sm" data-act="chat-select">Cancel</button></div>` : old ? `<div class="hist-bar"><button class="linkbtn" data-act="chat-del-old">Delete chats older than 30 days (${old})</button></div>` : ''}</div>`;
+}
+function usageHtml() {
+  const u = CH.usage, n = (CH.list.find((c) => c.id === CH.id) || {}).count ?? msgs.filter((m) => m.text || m.role === 'user').length;
+  const tip = "Counts only chats started in Waypoint. Cost shown is the API-equivalent estimate; your Claude subscription is what's used.";
+  return `<div class="chat-usage" title="${esc(tip)}"><span>${CH.id ? `This chat · ${fmtTok(tokOf(u))} tokens · ${n} message${n === 1 ? '' : 's'}` : 'New chat'}</span><span class="grow"></span><span>Today ${fmtTok(tokOf(CH.today))} · All Waypoint chats ${fmtTok(tokOf(CH.tot))}</span></div>`;
+}
+const msgHtml = (m) => `<div class="msg ${m.role}"><div class="who">${m.role === 'user' ? 'You' : 'Claude'}</div>${m.role === 'user' ? `<div class="body">${esc(m.display || m.text).replace(/\n/g, '<br>')}</div>` : (m.tools || []).map((t) => `<div class="tool">${esc(toolLine(t))}</div>`).join('') + `<div class="body">${m.text ? mdRender(m.text) : '<span class="dots muted">thinking</span>'}</div>` + (m.usage ? `<div class="msg-use">${fmtTok(m.usage.input)} in · ${fmtTok(m.usage.output)} out · ${Math.round((m.usage.ms || 0) / 1000)}s</div>` : '')}</div>`;
 function renderChat() {
   const r = route();
   const q = ['Plan my session today', ...(r.name === 'path' ? ['Quiz me on this path'] : []), 'Summarize my learnings this week', 'Make tasks easier'];
   const el = $('#chat');
+  el.classList.toggle('full', CH.full);
   const keep = $('.msgs', el)?.scrollTop, atBottom = !$('.msgs', el) || $('.msgs', el).scrollHeight - $('.msgs', el).scrollTop - $('.msgs', el).clientHeight < 60;
   const draft = $('#chat-in', el)?.value || '';
-  el.innerHTML = `<div class="chat-head"><b>Claude</b><button class="btn text sm" data-act="chat-new">New chat</button>${ib('close', 'Close', 'data-act="toggle-chat"')}</div>
-  <div class="msgs">${msgs.map((m) => `<div class="msg ${m.role}"><div class="who">${m.role === 'user' ? 'You' : 'Claude'}</div>${m.role === 'user' ? `<div class="body">${esc(m.display || m.text).replace(/\n/g, '<br>')}</div>` : (m.tools || []).map((t) => `<div class="tool">${esc(toolLine(t))}</div>`).join('') + `<div class="body">${m.text ? mdRender(m.text) : '<span class="dots muted">thinking</span>'}</div>`}</div>`).join('') || '<div class="chat-empty">Ask Claude to build paths, split tasks, quiz you. It edits your markdown files directly.</div>'}</div>
+  const hq = document.activeElement?.id === 'hist-q';
+  const showHist = CH.hist && !CH.full;
+  const conv = `<div class="chat-head"><b title="${esc(CH.title || 'New chat')}">${esc(CH.title || 'New chat')}</b>${CH.full ? '' : ib('history', 'Chat history', `data-act="chat-hist" aria-pressed="${CH.hist}"`)}${ib(CH.full ? 'collapse' : 'expand', CH.full ? 'Exit fullscreen (Esc)' : 'Fullscreen (f)', 'data-act="chat-full"')}${ib('plus', 'New chat', 'data-act="chat-new"')}${ib('close', 'Close', 'data-act="toggle-chat"')}</div>
+  ${usageHtml()}
+  ${showHist ? histHtml() : `<div class="msgs"><div class="msgs-in">${msgs.map(msgHtml).join('') || '<div class="chat-empty">Ask Claude to build paths, split tasks, quiz you. It edits your markdown files directly.</div>'}</div></div>
   <div class="quick">${q.map((x) => `<button class="btn sm" data-act="quick" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-  <div class="chat-in"><div class="row"><textarea id="chat-in" rows="2" placeholder="Message Claude…  (Enter to send)">${esc(draft)}</textarea>${busy ? '<button class="btn" data-act="chat-stop">Stop</button>' : '<button class="btn primary" data-act="chat-send">Send</button>'}</div><div class="foot">Uses your Claude Code login — no API key.</div></div>`;
+  <div class="chat-in"><div class="row"><textarea id="chat-in" rows="2" placeholder="Message Claude…  (Enter to send)">${esc(draft)}</textarea>${busy ? '<button class="btn" data-act="chat-stop">Stop</button>' : '<button class="btn primary" data-act="chat-send">Send</button>'}</div><div class="foot">Uses your Claude Code login — no API key.</div></div>`}`;
+  el.innerHTML = CH.full ? `<div class="chat-cols"><aside class="chat-side">${histHtml()}</aside><div class="chat-main">${conv}</div></div>` : conv;
   const m = $('.msgs', el);
   if (m) m.scrollTop = atBottom ? m.scrollHeight : keep;
+  if (hq) { const i = $('#hist-q', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
+function setChatFull(on) { CH.full = on; ls.set('wp-chat-full', on); if (on) CH.hist = false; renderChat(); }
 function setChat(open) { $('#chat').classList.toggle('closed', !open); $('#chat-toggle').classList.toggle('on', open); if (open) { renderChat(); setTimeout(() => $('#chat-in')?.focus(), 30); } }
 const chatOpen = () => !$('#chat').classList.contains('closed');
+async function chatDelete(ids) {
+  if (!ids.length) return;
+  const wasCur = ids.includes(CH.id);
+  const j = await api('/api/chats/delete', { ids });
+  toast(`Deleted ${j.removed ?? ids.length} chat${(j.removed ?? ids.length) === 1 ? '' : 's'}`);
+  if (wasCur) { msgs = []; CH.id = null; CH.title = ''; CH.usage = null; }
+  CH.sel = null;
+  await loadChats();
+}
+async function chatOpenId(id) {
+  if (busy) return toast('Wait for Claude to finish');
+  if (id !== CH.id) { await api('/api/chats/open', { id }); await loadOne(id); }
+  CH.hist = false; renderChat();
+}
 async function sendChat(text, display) {
   text = (text || '').trim();
   if (!text || busy) return;
   setChat(true);
+  CH.hist = false;
   const r = route();
   msgs.push({ role: 'user', text, ...(display ? { display } : {}) });
   const reply = { role: 'claude', text: '', tools: [] };
   msgs.push(reply); busy = true; renderChat();
   ctrl = new AbortController();
   try {
-    const res = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, context: r.name === 'path' ? { slug: r.slug } : {} }), signal: ctrl.signal });
+    const res = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, ...(display ? { display } : {}), context: r.name === 'path' ? { slug: r.slug } : {} }), signal: ctrl.signal });
     const rd = res.body.getReader(), dec = new TextDecoder();
     let buf = '';
     for (;;) {
@@ -586,14 +697,18 @@ async function sendChat(text, display) {
           if (!ln.startsWith('data:')) continue;
           let ev; try { ev = JSON.parse(ln.slice(5)); } catch { continue; }
           if (ev.t === 'text') reply.text += ev.v;
+          else if (ev.t === 'chat') { CH.id = ev.id; if (ev.title) CH.title = ev.title; }
           else if (ev.t === 'tool') reply.tools.push(`${ev.name}${ev.detail ? ' · ' + ev.detail : ''}`);
+          else if (ev.t === 'usage') reply.usage = ev;
           else if (ev.t === 'error') reply.text += `\n\nError: ${ev.v}`;
         }
         renderChat();
       }
     }
   } catch (e) { if (e.name !== 'AbortError') reply.text += `\n\nError: ${e.message}`; }
-  busy = false; ctrl = null; saveChat(); renderChat();
+  busy = false; ctrl = null;
+  await loadChats();
+  renderChat();
   await refresh().catch(() => {});
 }
 
@@ -617,6 +732,8 @@ document.addEventListener('click', async (e) => {
     else if (a === 'del-task') { if (await confirmModal('Delete this task (and its subtasks/notes)?')) { detachIf(d.slug, d.id, true); await delUndo('/api/task', { slug: d.slug, id: d.id, action: 'delete' }, 'Task deleted'); } }
     else if (a === 'pomo-task') await startPomoOn(d.slug, d.id);
     else if (a === 'start-next') await startNext();
+    else if (a === 'start-up') { if (!(T.running && T.mode === 'work')) await startPomoOn(d.slug, d.id); }
+    else if (a === 'up-skip') { ui.upIdx = (ui.upIdx || 0) + 1; if (ui.upIdx >= (ui.upLen || 1)) ui.upIdx = 0; renderView(); }
     else if (a === 'heat-toggle') { ls.set('wp-heat-year', !ls.get('wp-heat-year', false)); renderView(); }
     else if (a === 'rv-all') { ui.rvAll = !ui.rvAll; renderView(); }
     else if (a === 'all-badges') { ui.allBadges = !ui.allBadges; renderView(); }
@@ -665,7 +782,15 @@ document.addEventListener('click', async (e) => {
     else if (a === 't-skip') { if (T.mode === 'work') setMode(nextAfterWork(), false); else setMode('work', false); }
     else if (a === 't-reset') { T.left = 0; T.running = false; saveT(); renderTimer(); }
     else if (a === 'detach') { T.task = null; saveT(); renderTimer(); }
-    else if (a === 'chat-new') { if (busy) ctrl?.abort(); await api('/api/chat/reset', {}); msgs = []; saveChat(); renderChat(); }
+    else if (a === 'chat-new') { if (busy) ctrl?.abort(); await api('/api/chat/reset', {}); msgs = []; CH.id = null; CH.title = ''; CH.usage = null; CH.hist = false; renderChat(); loadChats(); }
+    else if (a === 'chat-hist') { CH.hist = !CH.hist; CH.sel = null; renderChat(); }
+    else if (a === 'chat-full') setChatFull(!CH.full);
+    else if (a === 'chat-open') await chatOpenId(d.id);
+    else if (a === 'chat-pick') { CH.sel.has(d.id) ? CH.sel.delete(d.id) : CH.sel.add(d.id); renderChat(); }
+    else if (a === 'chat-select') { CH.sel = CH.sel ? null : new Set(); renderChat(); }
+    else if (a === 'chat-del') { e.stopPropagation(); if (await confirmModal('Delete this chat? Its Claude Code session transcript is deleted too. This cannot be undone.')) await chatDelete([d.id]); }
+    else if (a === 'chat-del-sel') { const ids = [...CH.sel]; if (ids.length && await confirmModal(`Delete ${ids.length} chat${ids.length === 1 ? '' : 's'}? Their Claude Code session transcripts are deleted too. This cannot be undone.`)) await chatDelete(ids); }
+    else if (a === 'chat-del-old') { const ids = CH.list.filter((c) => Date.now() - c.updated > 30 * 864e5 && c.id !== CH.id).map((c) => c.id); if (ids.length && await confirmModal(`Delete ${ids.length} chat${ids.length === 1 ? '' : 's'} older than 30 days? Their Claude Code session transcripts are deleted too. This cannot be undone.`)) await chatDelete(ids); }
     else if (a === 'chat-send') { const i = $('#chat-in'); const v = i.value; i.value = ''; sendChat(v); }
     else if (a === 'chat-stop') { await api('/api/chat/stop', {}); }
     else if (a === 'quick') sendChat(d.q + (route().name === 'path' ? ` (path: ${route().slug})` : ''), d.q);
@@ -705,7 +830,7 @@ async function addLearning() {
 
 document.addEventListener('keydown', async (e) => {
   const t = e.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
-  if (e.key === 'Escape') { if ($('#modal-root').firstChild) closeModal(); else if (ui.editing || ui.editL != null) { ui.editing = null; ui.editL = null; renderView(); } return; }
+  if (e.key === 'Escape') { if ($('#modal-root').firstChild) closeModal(); else if (CH.full && chatOpen()) setChatFull(false); else if (ui.editing || ui.editL != null) { ui.editing = null; ui.editL = null; renderView(); } return; }
   if (typing) {
     if (t.dataset.editor !== undefined && ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || (e.key === 'Enter' && t.tagName === 'INPUT'))) { e.preventDefault(); return saveEditor(t); }
     if (t.dataset.addtask !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.slug, moduleId: t.dataset.addtask, action: 'task', value: v }); }
@@ -719,11 +844,13 @@ document.addEventListener('keydown', async (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'n') { e.preventDefault(); newPathModal(); }
   else if (e.key === 'c') setChat(!chatOpen());
+  else if (e.key === 'f' && chatOpen()) setChatFull(!CH.full);
   else if (e.key === ' ') { e.preventDefault(); tToggle(); }
   else if (e.key === '/' && route().name === 'learnings') { e.preventDefault(); $('#learn-in')?.focus(); }
 });
 document.addEventListener('input', (e) => {
   if (e.target.classList?.contains('lin')) { const t = e.target; if (t.id === 'learn-in') ui.draft = t.value; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, t.classList.contains('sm') ? 120 : 160) + 'px'; }
+  if (e.target.id === 'hist-q') { CH.q = e.target.value; document.querySelectorAll('#chat .hist-list').forEach((l) => { l.innerHTML = histRows(); }); }
   if (e.target.id === 'learn-q') { ui.learnQ = e.target.value; const pos = e.target.selectionStart; renderView(); const q = $('#learn-q'); q.focus(); q.setSelectionRange(pos, pos); }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (ui.pendingRender && !document.activeElement?.value) renderView(); }, 50));
@@ -742,7 +869,7 @@ document.addEventListener('drop', async (e) => {
   if (t && t.status !== c.dataset.col) await act('/api/task', { slug: c.dataset.slug, id, action: 'status', value: c.dataset.col });
 });
 
-window.addEventListener('hashchange', () => { ui.editing = null; ui.panelMod = null; renderAll(); if (chatOpen()) renderChat(); $('#view').scrollTop = 0; });
+window.addEventListener('hashchange', () => { ui.editing = null; ui.panelMod = null; renderSide(); renderTop(); renderView(); if (chatOpen()) renderChat(); $('#view').scrollTop = 0; });
 
 // ---------- boot ----------
 let rt = null;
@@ -757,6 +884,7 @@ $('#chat-toggle').innerHTML = icon('sparkle', 14) + 'Claude';
 await refresh();
 renderTimer();
 pushTimer();
+await initChat();
 if (msgs.length) renderChat();
 connectEvents();
 

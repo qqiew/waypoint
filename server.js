@@ -10,6 +10,7 @@ import * as md from './lib/md.js';
 import { computeStats } from './lib/stats.js';
 import * as claude from './lib/claude.js';
 import * as v from './lib/validate.js';
+import { store as chatStore } from './lib/chats.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.resolve(process.env.WAYPOINT_DATA || path.join(ROOT, 'data'));
@@ -17,6 +18,7 @@ const PATHS = path.join(DATA, 'paths');
 const PORT = Number(process.env.PORT || 4321);
 const PROGRESS = path.join(DATA, 'progress.json');
 const LEARNINGS = path.join(DATA, 'learnings.md');
+const chats = chatStore(DATA);
 
 
 // ---------- bootstrap data folder ----------
@@ -47,6 +49,12 @@ async function bootstrap() {
   if (!fs.existsSync(path.join(DATA, '.git'))) {
     await git(['init', '-q']).catch(() => {});
     await commit('waypoint: initial data');
+  }
+  // Waypoint's own chat history stays out of the data folder's git history, so deleting a chat really deletes it.
+  const ex = path.join(DATA, '.git', 'info', 'exclude');
+  if (fs.existsSync(path.join(DATA, '.git')) && !(await readText(ex)).includes('.waypoint/')) {
+    await fsp.mkdir(path.dirname(ex), { recursive: true });
+    await fsp.appendFile(ex, '\n.waypoint/\n');
   }
 }
 
@@ -109,7 +117,7 @@ async function state() {
     learnings,
     settings: progress.settings,
     sessions: progress.sessions.slice(-200),
-    chatSessionId: progress.chatSessionId || null,
+    chatId: (await chats.list()).current,
     claudeBusy: claude.isBusy(),
     stats: computeStats(paths, progress, learnings),
   };
@@ -143,7 +151,7 @@ let changeTimer = null;
 function watchData() {
   try {
     fs.watch(DATA, { recursive: true }, (_e, file) => {
-      if (!file || file.startsWith('.git')) return;
+      if (!file || file.startsWith('.git') || file.startsWith('.waypoint')) return;
       clearTimeout(changeTimer);
       changeTimer = setTimeout(async () => {
         // stamp dates on boxes ticked outside the app (by Claude or an editor)
@@ -283,10 +291,33 @@ const routes = {
     return { ok: true };
   },
   'POST /api/chat/reset': async () => {
-    const p = await readProgress();
-    delete p.chatSessionId;
-    await writeJson(PROGRESS, p);
+    await chats.setCurrent(null);
     return { ok: true };
+  },
+  'GET /api/chats': async () => chats.list(),
+  'GET /api/chats/one': async (_b, url) => {
+    const c = await chats.get(url.searchParams.get('id'));
+    if (!c) throw new v.ValidationError('Chat not found.');
+    return { id: c.id, title: c.title, created: c.created, updated: c.updated, usage: c.usage, messages: c.messages };
+  },
+  'POST /api/chats/open': async (b) => {
+    if (claude.isBusy()) throw new v.ValidationError('Wait for Claude to finish first.');
+    await chats.setCurrent(typeof b.id === 'string' ? b.id : null);
+    return { ok: true };
+  },
+  'POST /api/chats/delete': async (b) => {
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string') : [];
+    if (!ids.length) throw new v.ValidationError('No chats to delete.');
+    const cur = (await chats.list()).current;
+    if (claude.isBusy() && ids.includes(cur)) throw new v.ValidationError('Wait for Claude to finish first.');
+    return chats.remove(ids, DATA);
+  },
+  // One-time move of the chat that lived only in the browser before chats were stored here.
+  'POST /api/chats/adopt': async (b) => {
+    const p = await readProgress();
+    const id = await chats.adopt({ sessionId: p.chatSessionId, messages: Array.isArray(b.messages) ? b.messages : [] });
+    if (id) { delete p.chatSessionId; await writeJson(PROGRESS, p); }
+    return { id };
   },
   'POST /api/chat/stop': async () => {
     claude.stop();
@@ -297,17 +328,27 @@ const routes = {
 async function handleChat(req, res) {
   const b = await body(req);
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-  const send = (ev) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+  const out = (ev) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
   const p = await readProgress();
+  if (claude.isBusy()) { out({ t: 'error', v: 'Claude is still working on the previous message.' }); out({ t: 'done' }); return res.end(); }
+  const reply = { text: '', tools: [], usage: null, error: null };
+  const send = (ev) => {
+    if (ev.t === 'text') reply.text += ev.v;
+    else if (ev.t === 'tool') reply.tools.push({ name: ev.name, detail: ev.detail });
+    else if (ev.t === 'usage') reply.usage = ev;
+    else if (ev.t === 'error') reply.error = ev.v;
+    out(ev);
+  };
   broadcast('claude', { busy: true });
   try {
+    if (typeof b.message !== 'string' || !b.message.trim()) throw new Error('Message is empty.');
+    const c = await chats.begin(b.message, typeof b.display === 'string' ? b.display : undefined);
+    out({ t: 'chat', id: c.id, title: c.title });
     const sid = await claude.chat(
-      { message: b.message, sessionId: p.chatSessionId, cwd: DATA, ctx: b.context, model: p.settings.model || undefined },
+      { message: b.message, sessionId: c.sessionId, cwd: DATA, ctx: b.context, model: p.settings.model || undefined },
       send,
     );
-    const p2 = await readProgress();
-    if (sid) p2.chatSessionId = sid;
-    await writeJson(PROGRESS, p2);
+    await chats.finish(c.id, { sessionId: sid, ...reply });
     await commit('claude: ' + String(b.message).replace(/\s+/g, ' ').slice(0, 72));
   } catch (e) {
     send({ t: 'error', v: e.message });
