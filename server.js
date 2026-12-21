@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as md from './lib/md.js';
 import { computeStats } from './lib/stats.js';
 import * as claude from './lib/claude.js';
+import * as v from './lib/validate.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.resolve(process.env.WAYPOINT_DATA || path.join(ROOT, 'data'));
@@ -16,16 +17,22 @@ const PORT = Number(process.env.PORT || 4321);
 const PROGRESS = path.join(DATA, 'progress.json');
 const LEARNINGS = path.join(DATA, 'learnings.md');
 
-const DEFAULT_SETTINGS = { dailyGoalXp: 60, pomoWork: 25, pomoBreak: 5, pomoLong: 15, model: 'sonnet', autoCommit: true };
 
 // ---------- bootstrap data folder ----------
 async function bootstrap() {
-  if (!fs.existsSync(DATA)) {
-    await fsp.cp(path.join(ROOT, 'seed'), DATA, { recursive: true });
-    console.log('Created data folder from seed/:', DATA);
+  // Fill in whatever is missing from seed/ without ever overwriting the user's files.
+  // (The folder may already exist but be empty, e.g. one just picked in the Mac app.)
+  const SEED = path.join(ROOT, 'seed');
+  await fsp.mkdir(DATA, { recursive: true });
+  for (const f of ['CLAUDE.md', 'learnings.md']) {
+    if (!fs.existsSync(path.join(DATA, f))) await fsp.copyFile(path.join(SEED, f), path.join(DATA, f));
   }
   await fsp.mkdir(PATHS, { recursive: true });
-  if (!fs.existsSync(PROGRESS)) await writeJson(PROGRESS, { settings: DEFAULT_SETTINGS, sessions: [] });
+  if (!(await fsp.readdir(PATHS)).some((f) => f.endsWith('.md'))) {
+    await fsp.cp(path.join(SEED, 'paths'), PATHS, { recursive: true });
+    console.log('Added the starter path to', DATA);
+  }
+  if (!fs.existsSync(PROGRESS)) await writeJson(PROGRESS, { settings: v.defaultSettings(), sessions: [] });
   if (!fs.existsSync(path.join(DATA, '.git'))) {
     await git(['init', '-q']).catch(() => {});
     await commit('waypoint: initial data');
@@ -38,18 +45,14 @@ const writeJson = (f, o) => fsp.writeFile(f, JSON.stringify(o, null, 2) + '\n');
 async function readProgress() {
   try {
     const p = JSON.parse(await fsp.readFile(PROGRESS, 'utf8'));
-    p.settings = { ...DEFAULT_SETTINGS, ...(p.settings || {}) };
-    p.sessions ||= [];
+    p.settings = v.cleanStoredSettings(p.settings);
+    p.sessions = Array.isArray(p.sessions) ? p.sessions : [];
     return p;
   } catch {
-    return { settings: { ...DEFAULT_SETTINGS }, sessions: [] };
+    return { settings: v.defaultSettings(), sessions: [] };
   }
 }
-const slugOk = (s) => typeof s === 'string' && /^[\w-]+$/.test(s);
-const pathFile = (slug) => {
-  if (!slugOk(slug)) throw new Error('Bad slug');
-  return path.join(PATHS, slug + '.md');
-};
+const pathFile = (slug) => path.join(PATHS, v.slug(slug) + '.md');
 const slugify = (s) =>
   s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 48) || 'path';
 
@@ -141,8 +144,18 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 
 async function body(req) {
   let s = '';
-  for await (const c of req) s += c;
-  return s ? JSON.parse(s) : {};
+  for await (const c of req) {
+    s += c;
+    if (s.length > 2_000_000) throw new v.ValidationError('Request is too large.');
+  }
+  if (!s) return {};
+  try {
+    const parsed = JSON.parse(s);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    return parsed;
+  } catch {
+    throw new v.ValidationError('Request body must be a JSON object.');
+  }
 }
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json' });
@@ -154,44 +167,46 @@ const routes = {
 
   'POST /api/task': async (b) => {
     // {slug, id, action: status|pomo|note|delete|subtask, value}
+    const val = v.taskAction(b);
     await editPath(b.slug, (t) => {
       switch (b.action) {
-        case 'status': return md.setStatus(t, b.slug, b.id, b.value);
+        case 'status': return md.setStatus(t, b.slug, b.id, val);
         case 'pomo': return md.addPomo(t, b.slug, b.id);
-        case 'note': return md.addTaskNote(t, b.slug, b.id, String(b.value).trim());
+        case 'note': return md.addTaskNote(t, b.slug, b.id, val);
         case 'delete': return md.deleteTask(t, b.slug, b.id);
-        case 'subtask': return md.addTask(t, b.slug, null, String(b.value).trim(), b.id);
-        default: throw new Error('Unknown action');
+        case 'subtask': return md.addTask(t, b.slug, null, val, b.id);
       }
     });
     return { ok: true };
   },
   'POST /api/note/delete': async (b) => {
-    await editPath(b.slug, (t) => md.deleteNote(t, b.line));
+    const line = Number(b.line);
+    if (!Number.isInteger(line) || line < 0) throw new v.ValidationError('Note line is invalid.');
+    await editPath(b.slug, (t) => md.deleteNote(t, line));
     return { ok: true };
   },
   'POST /api/module': async (b) => {
     // {slug, moduleId?, action: note|task|add, value}
+    const val = v.moduleAction(b);
     await editPath(b.slug, (t) => {
-      if (b.action === 'note') return md.addModuleNote(t, b.slug, b.moduleId, String(b.value).trim());
-      if (b.action === 'task') return md.addTask(t, b.slug, b.moduleId, String(b.value).trim());
-      if (b.action === 'add') return md.addModule(t, String(b.value).trim());
-      throw new Error('Unknown action');
+      if (b.action === 'note') return md.addModuleNote(t, b.slug, b.moduleId, val);
+      if (b.action === 'task') return md.addTask(t, b.slug, b.moduleId, val);
+      return md.addModule(t, val);
     });
     return { ok: true };
   },
   'POST /api/path': async (b) => {
-    if (!b.title?.trim()) throw new Error('Title required');
-    let slug = slugify(b.title);
+    const np = v.newPath(b);
+    let slug = slugify(np.title);
     let i = 2;
-    while (fs.existsSync(path.join(PATHS, slug + '.md'))) slug = slugify(b.title) + '-' + i++;
-    await fsp.writeFile(path.join(PATHS, slug + '.md'), md.newPathTemplate(b));
+    while (fs.existsSync(path.join(PATHS, slug + '.md'))) slug = slugify(np.title) + '-' + i++;
+    await fsp.writeFile(path.join(PATHS, slug + '.md'), md.newPathTemplate(np));
     commitSoon('waypoint: new path ' + slug);
     return { slug };
   },
   'GET /api/raw': async (_b, url) => ({ text: await readText(pathFile(url.searchParams.get('slug'))) }),
   'PUT /api/raw': async (b) => {
-    await fsp.writeFile(pathFile(b.slug), b.text);
+    await fsp.writeFile(pathFile(b.slug), v.rawText(b));
     commitSoon('waypoint: edit ' + b.slug);
     return { ok: true };
   },
@@ -201,22 +216,24 @@ const routes = {
     return { ok: true };
   },
   'POST /api/pomodoro': async (b) => {
+    const s = v.pomodoro(b);
     const p = await readProgress();
-    p.sessions.push({ at: new Date().toISOString(), date: md.today(), minutes: Number(b.minutes) || 25, slug: b.slug || null, taskId: b.taskId || null, taskTitle: b.taskTitle || null });
+    p.sessions.push({ at: new Date().toISOString(), date: md.today(), ...s });
     await writeJson(PROGRESS, p);
-    if (b.slug && b.taskId) await editPath(b.slug, (t) => md.addPomo(t, b.slug, b.taskId)).catch(() => {});
+    if (s.slug && s.taskId) await editPath(s.slug, (t) => md.addPomo(t, s.slug, s.taskId)).catch(() => {});
     commitSoon('waypoint: pomodoro');
     return { ok: true };
   },
   'POST /api/learning': async (b) => {
-    if (!b.text?.trim()) throw new Error('Text required');
-    await fsp.writeFile(LEARNINGS, md.appendLearning(await readText(LEARNINGS), { path: b.path, text: b.text.trim() }));
+    const l = v.learning(b);
+    await fsp.writeFile(LEARNINGS, md.appendLearning(await readText(LEARNINGS), l));
     commitSoon('waypoint: learning');
     return { ok: true };
   },
   'POST /api/settings': async (b) => {
+    const patch = v.settingsPatch(b);
     const p = await readProgress();
-    p.settings = { ...p.settings, ...b };
+    p.settings = { ...p.settings, ...patch };
     await writeJson(PROGRESS, p);
     return { ok: true };
   },
@@ -279,7 +296,8 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'text/html' });
     res.end(data);
   } catch (e) {
-    json(res, 400, { error: e.message });
+    if (!(e instanceof v.ValidationError) && !/not found/i.test(e.message)) console.error(e);
+    if (!res.headersSent) json(res, 400, { error: e.message });
   }
 });
 
