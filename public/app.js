@@ -1,4 +1,8 @@
 // Waypoint frontend — vanilla ES module, no deps.
+// Running inside the Waypoint Mac app (WKWebView bridge)?
+const NATIVE = !!window.webkit?.messageHandlers?.waypoint;
+if (NATIVE) document.documentElement.classList.add('native');
+const post = (o) => { try { window.webkit.messageHandlers.waypoint.postMessage(o); } catch {} };
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = {
@@ -48,6 +52,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   localStorage.setItem('wp-theme', t);
   $('#theme-btn').textContent = t === 'dark' ? 'Light' : 'Dark';
+  if (NATIVE) post({ type: 'theme', theme: t });
 }
 
 // ---------- helpers ----------
@@ -303,7 +308,11 @@ function newPathModal() {
 const T0 = { mode: 'work', running: false, endsAt: 0, left: 0, task: null, cycles: 0 };
 let T = { ...T0, ...ls.get('wp-timer', {}) };
 const dur = (m = T.mode) => 60 * (m === 'work' ? S?.settings.pomoWork || 25 : m === 'break' ? S?.settings.pomoBreak || 5 : S?.settings.pomoLong || 15);
-const saveT = () => ls.set('wp-timer', T);
+function pushTimer() {
+  if (!NATIVE) return;
+  post({ type: 'timer', mode: T.mode, running: !!T.running, endsAt: T.running ? T.endsAt : null, remaining: remaining(), total: dur(), task: T.task?.title || null });
+}
+const saveT = () => { ls.set('wp-timer', T); pushTimer(); };
 const remaining = () => (T.running ? Math.max(0, Math.round((T.endsAt - Date.now()) / 1000)) : T.left || dur());
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 const MODE = { work: 'Focus', break: 'Break', long: 'Long break' };
@@ -326,7 +335,7 @@ function renderTimer() {
 function tToggle() {
   if (T.running) { T.left = remaining(); T.running = false; }
   else {
-    if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission();
+    if (!NATIVE && typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission();
     const left = T.left || dur(); T.endsAt = Date.now() + left * 1000; T.running = true;
   }
   saveT(); renderTimer();
@@ -335,15 +344,15 @@ function setMode(m, start) { T.mode = m; T.left = 0; T.running = false; saveT();
 function nextAfterWork() { return T.cycles % 4 === 0 ? 'long' : 'break'; }
 async function tComplete() {
   const wasWork = T.mode === 'work';
-  T.running = false; chime();
+  T.running = false; if (!NATIVE) chime();
   if (wasWork) {
     T.cycles++;
     const mins = Math.round(dur('work') / 60), task = T.task;
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Focus session done', { body: 'Take a break!' });
+    if (!NATIVE && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Focus session done', { body: 'Take a break!' });
     try { await api('/api/pomodoro', { minutes: mins, slug: task?.slug, taskId: task?.id, taskTitle: task?.title }); await refresh(); } catch {}
     setMode(nextAfterWork(), true);
   } else {
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Break over', { body: 'Ready for another focus session?' });
+    if (!NATIVE && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Break over', { body: 'Ready for another focus session?' });
     toast('Break over — ready to focus?'); setMode('work', false);
   }
 }
@@ -404,7 +413,7 @@ function renderChat() {
   const m = $('.msgs', el);
   if (m) m.scrollTop = atBottom ? m.scrollHeight : keep;
 }
-function setChat(open) { $('#chat').classList.toggle('closed', !open); if (open) { renderChat(); setTimeout(() => $('#chat-in')?.focus(), 30); } }
+function setChat(open) { $('#chat').classList.toggle('closed', !open); $('#chat-toggle').classList.toggle('on', open); if (open) { renderChat(); setTimeout(() => $('#chat-in')?.focus(), 30); } }
 const chatOpen = () => !$('#chat').classList.contains('closed');
 async function sendChat(text) {
   text = (text || '').trim();
@@ -566,8 +575,20 @@ $('#new-path-btn').innerHTML = icon('plus', 14) + 'New path';
 $('#chat-toggle').innerHTML = icon('sparkle', 14) + 'Claude';
 await refresh();
 renderTimer();
+pushTimer();
 if (msgs.length) renderChat();
 connectEvents();
 
 // re-fit the heatmap when the window is resized
 let _rz; addEventListener('resize', () => { clearTimeout(_rz); _rz = setTimeout(() => { if (document.querySelector('.heat')) renderView(); }, 150); });
+
+// ---------- native bridge (Swift -> JS) ----------
+window.waypointNative = {
+  toggle: () => tToggle(),
+  skip: () => { if (T.mode === 'work') setMode(nextAfterWork(), false); else setMode('work', false); },
+  reset: () => { T.left = 0; T.running = false; saveT(); renderTimer(); },
+  tick: () => { if (S && T.running && T.endsAt - Date.now() <= 1000) return tComplete(); },
+  go: (h) => nav(h),
+  newPath: () => newPathModal(),
+  toggleChat: () => setChat(!chatOpen()),
+};
