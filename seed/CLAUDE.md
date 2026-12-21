@@ -48,7 +48,10 @@ Rules:
 
 ## Making a good path
 
-- 4–8 modules, each 3–8 tasks; the first module should be very easy wins.
+- Keep paths small and finishable, sized to the user's daily time:
+  15 min/day ≈ 12–16 tasks, 30 min/day ≈ 16–22 tasks, 60+ min/day ≈ 22–30 tasks.
+  A finished small path beats an abandoned big one; extend it later with the next module or two.
+- 3–6 modules, each 3–6 tasks; the first module should be very easy wins.
 - Mix: read/watch → do a small exercise → reflect/recap. End modules with a tiny project or self-quiz.
 - Use real, well-known free resources; prefer official docs.
 - Put a `goal:` in frontmatter that is concrete and checkable.
