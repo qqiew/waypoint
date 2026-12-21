@@ -283,6 +283,19 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// When launched by the Mac app, exit if the app goes away (even on a crash).
+const PARENT = Number(process.env.WAYPOINT_PARENT_PID || 0);
+if (PARENT) {
+  setInterval(() => {
+    try {
+      process.kill(PARENT, 0);
+    } catch {
+      claude.stop();
+      process.exit(0);
+    }
+  }, 2000).unref();
+}
+
 await bootstrap();
 watchData();
 server.listen(PORT, '127.0.0.1', () => {
