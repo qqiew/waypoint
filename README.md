@@ -90,3 +90,22 @@ Full spec: [`seed/CLAUDE.md`](seed/CLAUDE.md).
 
 Level *L* starts at 50·L·(L−1) XP (100, 300, 600, 1000, …). A day counts
 toward your streak if you do anything that earns XP.
+
+## Mac app
+
+A native SwiftUI wrapper so you never open a browser tab. It bundles and runs
+the server itself, shows the web UI in a native window, puts the pomodoro
+countdown in the menu bar, sends real notifications, can launch at login, and
+has global shortcuts (⌥⌘W show/hide, ⌥⌘P start/pause the timer).
+
+```bash
+npm run mac                  # build, install to ~/Applications, open
+bash mac/build.sh            # just build mac/build/Waypoint.app
+```
+
+Needs the Swift command-line tools (no Xcode project) and Node on your login
+PATH (`brew install node`). The app attaches to an already-running
+`npm start` server on the same port if there is one. Settings live in
+`defaults` under `local.waypoint.Waypoint` (`port`, `dataDir`); the server log
+is `~/Library/Logs/Waypoint/server.log`. Closing the window keeps the timer
+running in the menu bar; quit from the menu bar panel or ⌘Q.
