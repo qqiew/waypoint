@@ -35,9 +35,9 @@ async function refresh() {
   if (prev) {
     const d = S.stats.totalXp - prev.stats.totalXp;
     if (d > 0) xpPop(d);
-    if (S.stats.level > prev.stats.level) toast(`🎉 Level up! You're now level ${S.stats.level} — ${S.stats.title}`, 'good', 5000);
+    if (S.stats.level > prev.stats.level) toast(`Level up. You're now level ${S.stats.level}, ${S.stats.title}`, 'good', 5000);
     const had = new Set(prev.stats.badges.filter((b) => b.got).map((b) => b.id));
-    for (const b of S.stats.badges) if (b.got && !had.has(b.id)) toast(`${b.icon} Badge earned: ${b.name}`, 'good', 5000);
+    for (const b of S.stats.badges) if (b.got && !had.has(b.id)) toast(`Badge earned: ${b.name}`, 'good', 5000);
   }
   renderAll();
 }
@@ -47,7 +47,7 @@ const act = async (url, body) => { await api(url, body); await refresh(); };
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   localStorage.setItem('wp-theme', t);
-  $('#theme-btn').textContent = t === 'dark' ? '🌙' : '☀️';
+  $('#theme-btn').textContent = t === 'dark' ? 'Light' : 'Dark';
 }
 
 // ---------- helpers ----------
@@ -59,15 +59,31 @@ const route = () => {
 const nav = (h) => { location.hash = h; };
 const pathBySlug = (s) => S.paths.find((p) => p.slug === s);
 const pct = (x) => Math.round(x * 100);
-const tagChips = (t) => t.tags.map((g) => `<span class="chip ${esc(g)}">#${esc(g)}</span>`).join('');
-const estChip = (t) => (t.est ? `<span class="chip">⏱ ${t.est}m</span>` : '');
-const linksHtml = (t) => (t.links || []).map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener">🔗 ${esc(l.label)}</a>`).join(' ');
-const fmtDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-
-function ringSvg(frac, size = 96, w = 9, color = 'var(--accent)') {
-  const r = (size - w) / 2, c = 2 * Math.PI * r;
-  return `<svg width="${size}" height="${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--line)" stroke-width="${w}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(1, frac))}" style="transition:stroke-dashoffset .6s"/></svg>`;
+const ICONS = {
+  play: '<path d="M5 3.5v9l7.5-4.5z"/>',
+  pause: '<path d="M5.5 3.5v9M10.5 3.5v9"/>',
+  skip: '<path d="M3.5 3.5v9l6-4.5zM12.5 3.5v9"/>',
+  reset: '<path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  chevron: '<path d="M4 6l4 4 4-4"/>',
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/>',
+  pencil: '<path d="M10.5 3l2.5 2.5L5.5 13H3v-2.5z"/>',
+  sparkle: '<path d="M8 2.5l1.3 3.7 3.7 1.3-3.7 1.3L8 12.5 6.7 8.8 3 7.5l3.7-1.3z"/>',
+};
+const icon = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+const ib = (n, title, attrs = '') => `<button class="icon-btn" title="${esc(title)}" aria-label="${esc(title)}" ${attrs}>${icon(n)}</button>`;
+const SIZES = ['easy', 'short', 'deep'];
+function metaHtml(t) {
+  const parts = [];
+  if (t.est) parts.push(`${t.est} min`);
+  for (const g of t.tags) parts.push(SIZES.includes(g) ? `<span class="sz"><i class="dot ${g}"></i>${g}</span>` : esc('#' + g));
+  if (t.pomos) parts.push(`${t.pomos} pomodoro${t.pomos === 1 ? '' : 's'}`);
+  return parts.length ? `<span class="meta">${parts.join(' · ')}</span>` : '';
 }
+const linksHtml = (t) => (t.links || []).map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' ');
+const fmtDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
 // ---------- shell render ----------
 function renderAll() {
@@ -78,13 +94,13 @@ function renderAll() {
 }
 function renderSide() {
   const r = route();
-  const links = [['', '🏠', 'Dashboard', 'dashboard'], ['learnings', '💡', 'Learnings', 'learnings'], ['settings', '⚙️', 'Settings', 'settings']];
-  $('#nav').innerHTML = links.map(([h, i, n, k]) => `<a href="#/${h}" class="${r.name === k ? 'on' : ''}">${i} ${n}</a>`).join('');
-  $('#side-paths').innerHTML = S.paths.map((p) => `<a class="sp ${r.slug === p.slug ? 'on' : ''}" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span class="muted">${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="muted small" style="padding:6px 10px">No paths yet</div>';
+  const links = [['', 'Today', 'dashboard'], ['learnings', 'Learnings', 'learnings'], ['settings', 'Settings', 'settings']];
+  $('#nav').innerHTML = links.map(([h, n, k]) => `<a href="#/${h}" class="${r.name === k ? 'on' : ''}">${n}</a>`).join('');
+  $('#side-paths').innerHTML = S.paths.map((p) => `<a class="sp ${r.slug === p.slug ? 'on' : ''}" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="dim" style="padding:6px 24px">No paths yet</div>';
 }
 function renderTop() {
   const s = S.stats;
-  $('#top-xp').innerHTML = `Lv ${s.level} · ${esc(s.title)} · 🔥 ${s.streak}`;
+  $('#top-xp').innerHTML = `<span>Level ${s.level} · ${esc(s.title)}</span><span>${s.streak}-day streak</span>`;
 }
 function renderView() {
   ui.pendingRender = false;
@@ -99,82 +115,90 @@ function renderView() {
   document.title = timerTitle() || 'Waypoint';
 }
 
-// ---------- dashboard ----------
+// ---------- today ----------
 function heatmap() {
   const days = S.stats.days, end = new Date(); end.setHours(12);
-  const start = new Date(end); start.setDate(start.getDate() - 7 * 19 - end.getDay());
-  const cells = [];
+  // fit as many weeks as the page width allows (12–53)
+  const view = document.getElementById('view');
+  const avail = Math.min(1040, view ? view.clientWidth : 1040) - 96;
+  const weeks = Math.max(12, Math.min(53, Math.floor(avail / 12)));
+  const start = new Date(end); start.setDate(start.getDate() - 7 * (weeks - 1) - end.getDay());
+  const cells = [], months = [];
+  let lastM = -1;
   for (let d = new Date(start); d <= new Date(end.getTime() + 6 * 864e5); d.setDate(d.getDate() + 1)) {
+    if (cells.length % 7 === 0 && d.getMonth() !== lastM) { lastM = d.getMonth(); months.push([cells.length / 7 + 1, d.toLocaleDateString(undefined, { month: 'short' })]); }
     const k = d.toLocaleDateString('en-CA'), x = days[k], fut = d > end;
     const lv = !x ? 0 : x.xp >= 80 ? 4 : x.xp >= 50 ? 3 : x.xp >= 20 ? 2 : 1;
-    const tip = x ? `${k}: ${x.xp} XP · ${x.tasks} tasks · ${x.pomos} 🍅 · ${x.minutes}m focus · ${x.learnings} learnings` : `${k}: no activity`;
+    const tip = x ? `${k}: ${x.xp} XP · ${x.tasks} tasks · ${x.pomos} pomodoros · ${x.minutes}m focus · ${x.learnings} learnings` : `${k}: no activity`;
     cells.push(`<i class="l${lv}${fut ? ' future' : ''}" title="${esc(tip)}"></i>`);
   }
-  return `<div class="heat">${cells.join('')}</div>`;
+  const w = Math.ceil(cells.length / 7);
+  if (months.length > 1 && months[1][0] - months[0][0] < 4) months.shift();
+  return `<div class="heat-wrap"><div class="heat-m" style="grid-template-columns:repeat(${w},10px)">${months.map(([c, n]) => `<span style="grid-column:${c}">${n}</span>`).join('')}</div><div class="heat">${cells.join('')}</div></div>`;
 }
 function qwRow(t) {
   return `<div class="item"><input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}>
-  <div class="grow"><div>${esc(t.title)}</div><div class="sub">${esc(t.pathTitle)} · ${esc(t.module)}</div><div class="row wrap" style="margin-top:4px">${estChip(t)}${tagChips(t)}</div></div>
-  <button class="icon-btn" title="Start pomodoro" data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}">▶</button></div>`;
+  <div class="grow"><div class="ttl"><span>${esc(t.title)}</span>${metaHtml(t)}</div></div>
+  <span class="where">${esc(t.pathTitle)}</span><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}"`)}</span></div>`;
 }
+const head = (label, right = '') => `<div class="sec-head"><span class="label">${label}</span>${right}</div>`;
 function dashboard() {
   const s = S.stats, goal = s.dailyGoal || 60, lp = s.span ? s.into / s.span : 0;
+  const now = new Date(), td = s.days[now.toLocaleDateString('en-CA')] || { tasks: 0, pomos: 0 };
+  const dateStr = `${now.toLocaleDateString('en-GB', { weekday: 'long' })}, ${now.getDate()} ${now.toLocaleDateString('en-GB', { month: 'long' })}`;
+  const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const learn = S.learnings.slice(0, 5);
   return `<div class="page">
-  <h1>Welcome back 👋</h1><div class="muted" style="margin-bottom:18px">${s.tasksDone} tasks done · ${s.pomoCount} 🍅 · ${s.focusMinutes} focus minutes</div>
-  <div class="grid g3">
-    <div class="card"><div class="muted small">LEVEL</div><div class="row" style="margin:6px 0"><span class="stat-big">${s.level}</span><span style="font-size:18px;font-weight:600">${esc(s.title)}</span></div>
-      <div class="bar big"><i style="width:${pct(lp)}%"></i></div><div class="muted small" style="margin-top:6px">${s.into} / ${s.span} XP to level ${s.level + 1} · ${s.totalXp} XP total</div></div>
-    <div class="card"><div class="muted small">STREAK</div><div class="row" style="margin:6px 0"><span class="stat-big">🔥 ${s.streak}</span><span class="muted">day${s.streak === 1 ? '' : 's'}</span></div><div class="muted small">Best: ${s.bestStreak} days</div></div>
-    <div class="card row"><div class="ring">${ringSvg(s.todayXp / goal)}<div class="c"><div>${s.todayXp}<div class="muted small">/ ${goal}</div></div></div></div><div><div class="muted small">TODAY'S GOAL</div><div>${s.todayXp >= goal ? '✅ Goal hit!' : `${goal - s.todayXp} XP to go`}</div></div></div>
+  <h1>${dateStr}</h1><p class="lede muted">${pl(td.tasks, 'task')} and ${pl(td.pomos, 'pomodoro')} today · ${s.todayXp} of ${goal} XP</p>
+  <div class="stats">
+    <div class="stat"><div class="num">${s.level}<small>${esc(s.title)}</small></div><div class="label">Level<span>${s.into} / ${s.span} XP</span></div></div>
+    <div class="stat"><div class="num">${s.streak}<small>day${s.streak === 1 ? '' : 's'}</small></div><div class="label">Streak<span>best ${s.bestStreak}</span></div></div>
+    <div class="stat"><div class="num">${s.todayXp}<span class="of">/ ${goal} XP</span></div><div class="label">Today</div><div class="bar"><i style="width:${pct(Math.min(1, s.todayXp / goal))}%"></i></div></div>
+    <div class="stat"><div class="num">${(s.focusMinutes / 60).toFixed(1)}<small>hours</small></div><div class="label">Focus<span>${s.pomoCount} pomodoros</span></div></div>
   </div>
-  <div class="card sec"><h2>Activity</h2>${heatmap()}</div>
-  <div class="grid g2 sec">
-    <div class="card"><h2>⚡ Quick wins</h2>${s.quickWins.map(qwRow).join('') || '<div class="muted">Nothing open — add a path!</div>'}</div>
-    <div class="card"><h2>🧭 Next up</h2>${s.nextUp.map((t) => `<a class="item" href="#/path/${esc(t.slug)}"><div class="grow"><div>${esc(t.title)}</div><div class="sub">${esc(t.pathTitle)} · ${esc(t.module)}</div></div>${estChip(t)}</a>`).join('') || '<div class="muted">All caught up.</div>'}</div>
-  </div>
-  <div class="sec"><h2>Paths</h2><div class="grid g3">${S.paths.map((p) => `<a class="card pcard" href="#/path/${esc(p.slug)}"><h3>${esc(p.title)}</h3><div class="muted small" style="margin:4px 0 10px">${esc(p.meta.goal || '')}</div><div class="bar big"><i style="width:${pct(p.progress)}%"></i></div><div class="muted small" style="margin-top:6px">${p.done}/${p.total} tasks · ${pct(p.progress)}%</div></a>`).join('')}</div></div>
-  <div class="grid g2 sec">
-    <div class="card"><h2>💡 Recent learnings</h2>${learn.map((l) => `<div class="item"><div class="grow">${esc(l.text)}<div class="sub">${esc(l.date)}${l.path ? ' · ' + esc(l.path) : ''}</div></div></div>`).join('') || '<div class="muted">Nothing logged yet.</div>'}<a class="lnk small" href="#/learnings">All learnings →</a></div>
-    <div class="card"><h2>🏅 Badges</h2><div class="badges">${s.badges.map((b) => `<div class="badge ${b.got ? '' : 'locked'}" title="${esc(b.desc)}"><div class="ic">${b.icon}</div><div>${esc(b.name)}</div><div class="muted small">${esc(b.desc)}</div></div>`).join('')}</div></div>
+  <div class="sec" style="margin-top:40px">${head('Activity')}${heatmap()}</div>
+  <div class="cols">
+    <div class="stack">
+      <div>${head('Quick wins')}${s.quickWins.map(qwRow).join('') || '<div class="empty">Nothing open. Add a path.</div>'}</div>
+      <div>${head('Next up')}${s.nextUp.map(qwRow).join('') || '<div class="empty">All caught up.</div>'}</div>
+    </div>
+    <div class="stack">
+      <div>${head('Paths')}${S.paths.map((p) => `<a class="pl" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="empty">No paths yet.</div>'}</div>
+      <div>${head('Recent learnings')}${learn.map((l) => `<div class="lrow"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</time><div>${esc(l.text)}</div></div>`).join('') || '<div class="empty">Nothing logged yet.</div>'}<a class="more" href="#/learnings">All learnings</a></div>
+      <div>${head('Badges')}<div style="padding-top:8px">${s.badges.map((b) => `<div class="badge ${b.got ? '' : 'locked'}" title="${esc(b.desc)}"><i></i><span>${esc(b.name)}</span></div>`).join('')}</div></div>
+    </div>
   </div></div>`;
 }
 
 // ---------- path page ----------
-function annHtml(notes, kind) {
-  return notes.map((n) => `<div class="ann"><span>${esc(n.text)}</span><button title="Delete annotation" data-act="del-note" data-line="${n.line}">×</button></div>`).join('');
+function annHtml(notes) {
+  return notes.map((n) => `<div class="ann"><span>${esc(n.text)}</span><button title="Delete annotation" aria-label="Delete annotation" data-act="del-note" data-line="${n.line}">${icon('close', 12)}</button></div>`).join('');
 }
 function taskRow(slug, t) {
-  const done = t.status === 'done';
-  const ed = ui.editing;
-  return `<div class="task ${done ? 'done' : ''}" style="margin-left:${t.depth * 26}px">
-    <input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" data-slug="${esc(slug)}" data-id="${esc(t.id)}" ${done ? 'checked' : ''}>
-    <div class="tt"><div class="ttl"><span class="name">${esc(t.title)}</span>${t.status === 'doing' ? `<span class="chip doing" data-act="status" data-status="todo" data-slug="${esc(slug)}" data-id="${esc(t.id)}" title="Click to reset">● doing</span>` : ''}${estChip(t)}${tagChips(t)}${t.pomos ? `<span class="chip">🍅 ${t.pomos}</span>` : ''}${linksHtml(t)}</div>
+  const done = t.status === 'done', ed = ui.editing, a = `data-slug="${esc(slug)}" data-id="${esc(t.id)}"`;
+  return `<div class="task ${done ? 'done' : ''}" style="margin-left:${t.depth * 24}px">
+    <input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" ${a} ${done ? 'checked' : ''}>
+    <div class="tt"><div class="ttl"><span class="name">${esc(t.title)}</span>${t.status === 'doing' ? `<button class="doing-tag" data-act="status" data-status="todo" ${a} title="Click to reset">in progress</button>` : ''}${metaHtml(t)}${linksHtml(t)}</div>
     ${annHtml(t.notes)}
-    ${ed === 'note:' + t.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Annotation… (Cmd/Ctrl+Enter to save)" data-save="note" data-slug="${esc(slug)}" data-id="${esc(t.id)}"></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm" data-act="cancel-ed">Cancel</button></div></div>` : ''}
-    ${ed === 'sub:' + t.id ? `<div class="inline-form"><input data-editor placeholder="Subtask title, e.g. Read intro ~5m #easy" data-save="subtask" data-slug="${esc(slug)}" data-id="${esc(t.id)}"><div class="row"><button class="btn sm primary" data-act="save-ed">Add</button><button class="btn sm" data-act="cancel-ed">Cancel</button></div></div>` : ''}
+    ${ed === 'note:' + t.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Annotation… (Cmd/Ctrl+Enter to save)" data-save="note" ${a}></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
+    ${ed === 'sub:' + t.id ? `<div class="inline-form"><input data-editor placeholder="Subtask title, e.g. Read intro ~5m #easy" data-save="subtask" ${a}><div class="row"><button class="btn sm primary" data-act="save-ed">Add</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
     </div>
     <div class="acts">
-      <button class="icon-btn" title="Start pomodoro" data-act="pomo-task" data-slug="${esc(slug)}" data-id="${esc(t.id)}">▶</button>
-      <button class="icon-btn" title="Add annotation" data-act="edit" data-ed="note:${esc(t.id)}">✎</button>
-      <button class="icon-btn" title="Add subtask" data-act="edit" data-ed="sub:${esc(t.id)}">＋</button>
-      <button class="icon-btn" title="Break down with Claude" data-act="breakdown" data-slug="${esc(slug)}" data-id="${esc(t.id)}">✦</button>
-      <button class="icon-btn" title="Delete" data-act="del-task" data-slug="${esc(slug)}" data-id="${esc(t.id)}">🗑</button>
+      ${ib('play', 'Start pomodoro', `data-act="pomo-task" ${a}`)}${ib('pencil', 'Add annotation', `data-act="edit" data-ed="note:${esc(t.id)}"`)}${ib('plus', 'Add subtask', `data-act="edit" data-ed="sub:${esc(t.id)}"`)}${ib('sparkle', 'Break down with Claude', `data-act="breakdown" ${a}`)}${ib('trash', 'Delete', `data-act="del-task" ${a}`)}
     </div></div>`;
 }
 function listView(p) {
-  return p.modules.map((m, i) => `<div class="card module ${ui.closed.has(p.slug + m.id) ? 'closed' : ''}">
-    <div class="mhead" data-act="collapse" data-key="${esc(p.slug + m.id)}"><span class="caret">▾</span><h3 style="flex:1">${esc(m.title)}</h3><span class="chip">${m.done}/${m.total}</span><button class="icon-btn" title="Add module annotation" data-act="edit" data-ed="mnote:${esc(m.id)}">✎</button></div>
+  return p.modules.map((m) => `<section class="module ${ui.closed.has(p.slug + m.id) ? 'closed' : ''}">
+    <div class="mhead" data-act="collapse" data-key="${esc(p.slug + m.id)}"><h3>${esc(m.title)}</h3>${ib('pencil', 'Add module annotation', `data-act="edit" data-ed="mnote:${esc(m.id)}"`)}<span class="cnt">${m.done}/${m.total}</span><span class="chev">${icon('chevron')}</span></div>
     <div class="mbody">${annHtml(m.notes)}
-    ${ui.editing === 'mnote:' + m.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Module annotation… (Cmd/Ctrl+Enter)" data-save="mnote" data-slug="${esc(p.slug)}" data-id="${esc(m.id)}"></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm" data-act="cancel-ed">Cancel</button></div></div>` : ''}
+    ${ui.editing === 'mnote:' + m.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Module annotation… (Cmd/Ctrl+Enter)" data-save="mnote" data-slug="${esc(p.slug)}" data-id="${esc(m.id)}"></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
     ${m.tasks.map((t) => taskRow(p.slug, t)).join('')}
-    <div class="addrow"><input placeholder="+ Add task (e.g. Read chapter 2 ~15m #short)" data-addtask="${esc(m.id)}" data-slug="${esc(p.slug)}"></div></div></div>`).join('')
-    + `<div class="addrow" style="margin-top:16px"><input placeholder="+ Add module" data-addmod="${esc(p.slug)}"></div>`;
+    <div class="addrow"><input placeholder="Add a task…" title="e.g. Read chapter 2 ~15m #short" data-addtask="${esc(m.id)}" data-slug="${esc(p.slug)}"></div></div></section>`).join('')
+    + `<div class="addrow addmod"><input placeholder="Add module…" data-addmod="${esc(p.slug)}"></div>`;
 }
 function boardCard(p, m, t) {
   return `<div class="card-task" draggable="true" data-drag="${esc(t.id)}" data-slug="${esc(p.slug)}"><div class="mod">${esc(m.title)}</div>
-  <div class="row" style="align-items:flex-start;margin-top:3px"><div class="grow" style="flex:1">${esc(t.title)}</div><div class="acts"><button class="icon-btn" data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" title="Start pomodoro">▶</button></div></div>
-  <div class="row wrap" style="margin-top:6px">${estChip(t)}${tagChips(t)}${t.pomos ? `<span class="chip">🍅 ${t.pomos}</span>` : ''}</div></div>`;
+  <div class="ct"><div>${esc(t.title)}</div><div class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</div></div>${metaHtml(t)}</div>`;
 }
 function boardView(p) {
   const cols = [['todo', 'Todo'], ['doing', 'Doing'], ['done', 'Done']];
@@ -182,42 +206,40 @@ function boardView(p) {
   return `<div class="board">${cols.map(([k, n]) => { const items = all.filter(([, t]) => t.status === k); return `<div class="col" data-col="${k}" data-slug="${esc(p.slug)}"><h3><span>${n}</span><span>${items.length}</span></h3>${items.map(([m, t]) => boardCard(p, m, t)).join('')}</div>`; }).join('')}</div>`;
 }
 function mapView(p) {
-  const n = p.modules.length, W = 460, step = 150, H = 120 + n * step + 90;
-  const pos = p.modules.map((_, i) => [i % 2 ? 350 : 120, 90 + i * step]);
+  const n = p.modules.length, W = 460, step = 112, top = 44, fy = top + n * step, H = fy + 90;
+  const pos = p.modules.map((_, i) => [i % 2 ? 340 : 120, top + i * step]);
+  const isDone = (m) => m.total > 0 && m.done === m.total;
   const cur = p.modules.findIndex((m) => m.done < m.total || m.total === 0);
-  let d = '';
-  pos.forEach(([x, y], i) => { d += i === 0 ? `M${x} ${y}` : ` C${pos[i - 1][0]} ${y - step / 2}, ${x} ${y - step / 2}, ${x} ${y}`; });
-  const fx = n % 2 ? 350 : 120, fy = 90 + n * step;
-  if (n) d += ` C${pos[n - 1][0]} ${fy - step / 2}, ${W / 2} ${fy - step / 2}, ${W / 2} ${fy}`;
+  const seg = (x0, y0, x1, y1, solid) => `<path d="M${x0} ${y0} C${x0} ${(y0 + y1) / 2}, ${x1} ${(y0 + y1) / 2}, ${x1} ${y1}" fill="none" stroke="var(--rule-strong)" stroke-width="1.5" ${solid ? '' : 'stroke-dasharray="4 4"'}/>`;
+  let lines = '';
+  for (let i = 1; i < n; i++) lines += seg(pos[i - 1][0], pos[i - 1][1], pos[i][0], pos[i][1], isDone(p.modules[i - 1]) && isDone(p.modules[i]));
+  if (n) lines += seg(pos[n - 1][0], pos[n - 1][1], W / 2, fy, p.modules.every(isDone));
   const nodes = p.modules.map((m, i) => {
-    const [x, y] = pos[i], fr = m.total ? m.done / m.total : 0, done = m.total > 0 && m.done === m.total, R = 38, C = 2 * Math.PI * (R + 5);
-    const cls = done ? 'done' : i === cur ? 'cur' : 'future', side = x < W / 2 ? 1 : -1;
-    const title = m.title.replace(/^\d+\.\s*/, '');
-    return `<g class="node ${cls}" data-act="map-node" data-mod="${esc(m.id)}">
-      ${i === cur ? `<circle class="pulse" cx="${x}" cy="${y}" r="44"/>` : ''}
-      <circle class="base" cx="${x}" cy="${y}" r="${R}" fill="${done ? 'var(--accent)' : 'var(--card)'}" stroke="var(--line)" stroke-width="3"/>
-      <circle cx="${x}" cy="${y}" r="${R + 5}" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - fr)}" transform="rotate(-90 ${x} ${y})"/>
-      <text x="${x}" y="${y + 8}" text-anchor="middle" font-size="22" font-weight="700" style="fill:${done ? 'var(--accent-ink)' : 'var(--text)'}">${done ? '✓' : i + 1}</text>
-      <text x="${x + side * 62}" y="${y - 2}" text-anchor="${side > 0 ? 'start' : 'end'}" font-size="14" font-weight="600">${esc(title.length > 24 ? title.slice(0, 23) + '…' : title)}</text>
-      <text x="${x + side * 62}" y="${y + 16}" text-anchor="${side > 0 ? 'start' : 'end'}" font-size="12" style="fill:var(--muted)">${m.done}/${m.total} tasks</text></g>`;
+    const [x, y] = pos[i], done = isDone(m), cls = done ? 'done' : i === cur ? 'cur' : 'future', side = x < W / 2 ? 1 : -1, anchor = side > 0 ? 'start' : 'end';
+    const title = m.title.replace(/^\d+\.\s*/, ''), tx = x + side * 24;
+    const circle = done ? `<circle cx="${x}" cy="${y}" r="11" fill="var(--accent)"/><path d="M${x - 4.5} ${y + .5}l3 3 6-6.5" fill="none" stroke="var(--on-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
+      : cls === 'cur' ? `<circle cx="${x}" cy="${y}" r="10" fill="var(--paper)" stroke="var(--accent)" stroke-width="2"/>`
+      : `<circle cx="${x}" cy="${y}" r="10.25" fill="var(--paper)" stroke="var(--rule-strong)" stroke-width="1.5"/>`;
+    return `<g class="node ${cls}" data-act="map-node" data-mod="${esc(m.id)}"><circle cx="${x}" cy="${y}" r="18" fill="transparent"/>${circle}
+      <text class="rm-title" x="${tx}" y="${y - 1}" text-anchor="${anchor}">${i + 1}  ${esc(title.length > 32 ? title.slice(0, 31) + '…' : title)}</text>
+      <text class="rm-sub" x="${tx}" y="${y + 16}" text-anchor="${anchor}">${m.done} of ${m.total}</text></g>`;
   }).join('');
+  const flag = `<g transform="translate(${W / 2 - 7} ${fy - 11})"><path d="M1 0v24" stroke="var(--ink-2)" stroke-width="1.5" stroke-linecap="round"/><rect x="1" y="0" width="12" height="9" fill="var(--accent)"/></g>`;
   const sel = p.modules.find((m) => m.id === ui.panelMod);
-  const panel = sel ? `<div class="card sidepanel"><div class="row"><h3 style="flex:1">${esc(sel.title)}</h3><button class="icon-btn" data-act="close-panel">×</button></div>${annHtml(sel.notes)}<div style="margin-top:8px">${sel.tasks.map((t) => `<div class="item" style="padding-left:${8 + t.depth * 18}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${esc(t.title)}${annHtml(t.notes)}</div><button class="icon-btn" data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}">▶</button></div>`).join('')}</div></div>` : `<div class="card sidepanel muted">Click a stop on the trail to see its tasks.</div>`;
-  return `<div class="roadmap"><svg viewBox="0 0 ${W} ${H}">
-    <path d="${d}" fill="none" stroke="var(--line)" stroke-width="6" stroke-dasharray="2 12" stroke-linecap="round"/>${nodes}
-    <text x="${W / 2}" y="${fy + 8}" text-anchor="middle" font-size="40">🏁</text>
-    <text x="${W / 2}" y="${fy + 42}" text-anchor="middle" font-size="13" style="fill:var(--muted)">${esc((p.meta.goal || 'Goal').slice(0, 56))}</text></svg>${panel}</div>`;
+  const panel = sel ? `<div class="sidepanel"><div class="ph"><h3>${esc(sel.title)}</h3>${ib('close', 'Close', 'data-act="close-panel"')}</div>${annHtml(sel.notes)}<div>${sel.tasks.map((t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${esc(t.title)}${annHtml(t.notes)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`).join('')}</div></div>` : `<div class="sidepanel hint">Select a stop on the trail to see its tasks.</div>`;
+  return `<div class="roadmap"><svg viewBox="0 0 ${W} ${H}">${lines}${nodes}${flag}
+    <text class="rm-goal" x="${W / 2}" y="${fy + 44}" text-anchor="middle">${esc((p.meta.goal || 'Goal').slice(0, 56))}</text></svg>${panel}</div>`;
 }
 function pathPage(r) {
   const p = pathBySlug(r.slug);
-  if (!p) return `<div class="page"><h1>Path not found</h1><a class="lnk" href="#/">Back to dashboard</a></div>`;
+  if (!p) return `<div class="page"><h1>Path not found</h1><a class="more" href="#/">Back to today</a></div>`;
   const base = `#/path/${esc(p.slug)}/`;
-  return `<div class="page"><div class="phead"><div style="flex:1;min-width:260px"><h1>${esc(p.title)}</h1><div class="muted">${esc(p.meta.goal || '')}</div></div>
-    <div class="row wrap"><button class="btn" data-act="raw" data-slug="${esc(p.slug)}">📝 Raw edit</button><button class="btn" data-act="extend" data-slug="${esc(p.slug)}">✦ Ask Claude to extend</button><button class="btn danger" data-act="del-path" data-slug="${esc(p.slug)}">🗑 Delete</button></div></div>
-    <div class="row" style="margin-bottom:16px"><div class="bar big" style="flex:1;margin:0"><i style="width:${pct(p.progress)}%"></i></div><span class="muted">${p.done}/${p.total} · ${pct(p.progress)}%</span></div>
-    <div class="tabs" style="margin-bottom:6px">${[['list', '☰ List'], ['map', '🗺 Roadmap'], ['board', '▦ Board']].map(([k, n]) => `<a href="${base}${k}" class="${r.view === k ? 'on' : ''}">${n}</a>`).join('')}</div>
-    ${p.error ? `<div class="card" style="border-color:var(--red)">Parse error: ${esc(p.error)}</div>` : ''}
-    ${(p.notes || []).length ? annHtml(p.notes) : ''}
+  return `<div class="page"><div class="phead"><div style="flex:1;min-width:260px"><h1>${esc(p.title)}</h1><p class="lede">${esc(p.meta.goal || '')}</p></div>
+    <div class="acts-r"><button class="btn" data-act="raw" data-slug="${esc(p.slug)}">Edit markdown</button><button class="btn" data-act="extend" data-slug="${esc(p.slug)}">Extend with Claude</button><button class="btn danger" data-act="del-path" data-slug="${esc(p.slug)}">Delete</button></div></div>
+    <div class="pprog"><div class="bar big"><i style="width:${pct(p.progress)}%"></i></div><span>${p.done} of ${p.total} · ${pct(p.progress)}%</span></div>
+    <div class="tabs">${[['list', 'List'], ['map', 'Roadmap'], ['board', 'Board']].map(([k, n]) => `<a href="${base}${k}" class="${r.view === k ? 'on' : ''}">${n}</a>`).join('')}</div>
+    ${p.error ? `<div class="perr">Parse error: ${esc(p.error)}</div>` : ''}
+    ${(p.notes || []).length ? `<div style="margin-top:16px">${annHtml(p.notes)}</div>` : ''}
     ${r.view === 'map' ? mapView(p) : r.view === 'board' ? boardView(p) : listView(p)}</div>`;
 }
 
@@ -227,23 +249,23 @@ function learningsPage() {
   const items = S.learnings.filter((l) => (!ui.learnFilter || l.path === ui.learnFilter) && (!q || l.text.toLowerCase().includes(q)));
   const groups = {};
   items.forEach((l) => (groups[l.date] ||= []).push(l));
-  return `<div class="page"><h1>Learnings</h1><div class="muted" style="margin-bottom:16px">Log what clicked today. +5 XP each.</div>
-  <div class="card"><div class="row"><input id="learn-in" style="flex:1" placeholder="What did you learn?  (Enter to save)"><select id="learn-path"><option value="">no path</option>${S.paths.map((p) => `<option value="${esc(p.slug)}">${esc(p.title)}</option>`).join('')}</select><button class="btn primary" data-act="add-learning">Add</button></div></div>
-  <div class="row sec"><input id="learn-q" placeholder="🔍 Search…" value="${esc(ui.learnQ)}" style="flex:1"><select id="learn-filter"><option value="">All paths</option>${S.paths.map((p) => `<option value="${esc(p.slug)}" ${ui.learnFilter === p.slug ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
-  ${Object.keys(groups).sort().reverse().map((d) => `<h2 class="sec">${fmtDate(d)}</h2><div class="card">${groups[d].map((l) => `<div class="item"><div class="grow">${esc(l.text)}</div>${l.path ? `<span class="chip">${esc(l.path)}</span>` : ''}</div>`).join('')}</div>`).join('') || '<div class="muted sec">Nothing here yet.</div>'}</div>`;
+  return `<div class="page narrow"><h1>Learnings</h1><p class="lede muted">Log what clicked today. +5 XP each.</p>
+  <div class="logbar"><input id="learn-in" placeholder="What did you learn?"><select id="learn-path"><option value="">No path</option>${S.paths.map((p) => `<option value="${esc(p.slug)}">${esc(p.title)}</option>`).join('')}</select><button class="btn primary" data-act="add-learning">Log</button></div>
+  <div class="filters"><input id="learn-q" placeholder="Search learnings" value="${esc(ui.learnQ)}"><select id="learn-filter"><option value="">All paths</option>${S.paths.map((p) => `<option value="${esc(p.slug)}" ${ui.learnFilter === p.slug ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
+  ${Object.keys(groups).sort().reverse().map((d) => `<div class="lgroup"><h2>${fmtDate(d)}</h2>${groups[d].map((l) => `<div class="lent"><div class="grow">${esc(l.text)}</div>${l.path ? `<span class="pth">${esc(l.path)}</span>` : ''}</div>`).join('')}</div>`).join('') || '<div class="empty" style="margin-top:32px">Nothing here yet.</div>'}</div>`;
 }
 
 // ---------- settings ----------
 function settingsPage() {
   const s = S.settings, x = S.stats.xpTable;
-  const f = (id, label, val, type = 'number') => `<div class="field"><label>${label}</label><input id="${id}" type="${type}" value="${esc(val)}" ${type === 'number' ? 'min="1"' : ''}></div>`;
-  return `<div class="page" style="max-width:720px"><h1>Settings</h1><div class="card sec">
-  ${f('s-goal', 'Daily XP goal', s.dailyGoalXp)}<div class="grid g3">${f('s-work', 'Pomodoro focus (min)', s.pomoWork)}${f('s-break', 'Short break (min)', s.pomoBreak)}${f('s-long', 'Long break (min)', s.pomoLong)}</div>
-  <div class="field"><label>Claude model</label><input id="s-model" list="models" value="${esc(s.model)}"><datalist id="models"><option value="sonnet"><option value="opus"><option value="haiku"></datalist></div>
-  <label class="row" style="margin-bottom:14px"><input type="checkbox" id="s-commit" ${s.autoCommit ? 'checked' : ''}> Auto-commit data folder changes to git</label>
-  <button class="btn primary" data-act="save-settings">Save settings</button></div>
-  <div class="card sec"><h2>Data folder</h2><code>${esc(S.dataDir)}</code><div class="muted small" style="margin-top:6px">Plain markdown files — edit them anywhere; Waypoint updates live.</div></div>
-  <div class="card sec"><h2>How XP works</h2><div class="muted">Level N starts at 50·N·(N−1) XP.</div><table style="width:100%;margin-top:8px;border-collapse:collapse">${[['#easy task', x.easy], ['#short task', x.short], ['Other task', x.normal], ['#deep task', x.deep], ['Pomodoro (25 min)', x.pomodoro], ['Learning logged', x.learning], ['Path completed', x.pathComplete]].map(([a, b]) => `<tr><td style="padding:5px 0;border-bottom:1px solid var(--line)">${a}</td><td style="text-align:right;border-bottom:1px solid var(--line)"><b>+${b}</b> XP</td></tr>`).join('')}</table></div></div>`;
+  const f = (id, label, val) => `<div class="frow"><label for="${id}">${label}</label><div><input id="${id}" type="number" value="${esc(val)}" min="1"></div></div>`;
+  return `<div class="page narrow"><h1>Settings</h1>
+  <div class="sec" style="margin-top:32px">${f('s-goal', 'Daily XP goal', s.dailyGoalXp)}${f('s-work', 'Pomodoro focus (min)', s.pomoWork)}${f('s-break', 'Short break (min)', s.pomoBreak)}${f('s-long', 'Long break (min)', s.pomoLong)}
+  <div class="frow"><label for="s-model">Claude model</label><div><input id="s-model" list="models" value="${esc(s.model)}"><datalist id="models"><option value="sonnet"><option value="opus"><option value="haiku"></datalist></div></div>
+  <div class="frow chk"><label for="s-commit">Auto-commit</label><div class="ctl"><input type="checkbox" class="cb" id="s-commit" ${s.autoCommit ? 'checked' : ''}><span class="muted">Commit data folder changes to git</span></div></div>
+  <div class="settings-actions"><button class="btn primary" data-act="save-settings">Save settings</button></div></div>
+  <div class="sec">${head('Data folder')}<div style="padding-top:12px"><code>${esc(S.dataDir)}</code><div class="dim" style="margin-top:4px">Plain markdown files. Edit them anywhere; Waypoint updates live.</div></div></div>
+  <div class="sec">${head('How XP works')}<div class="dim" style="padding:12px 0 4px">Level N starts at 50·N·(N−1) XP.</div><table class="xp">${[['#easy task', x.easy], ['#short task', x.short], ['Other task', x.normal], ['#deep task', x.deep], ['Pomodoro (25 min)', x.pomodoro], ['Learning logged', x.learning], ['Path completed', x.pathComplete]].map(([a, b]) => `<tr><td>${a}</td><td>+${b} XP</td></tr>`).join('')}</table></div></div>`;
 }
 
 // ---------- modals ----------
@@ -258,17 +280,17 @@ function modal(html, wide) {
 const closeModal = () => ($('#modal-root').innerHTML = '');
 function confirmModal(msg, okLabel = 'Delete') {
   return new Promise((res) => {
-    const b = modal(`<h2>Are you sure?</h2><p>${esc(msg)}</p><div class="row" style="justify-content:flex-end"><button class="btn" data-m="no">Cancel</button><button class="btn primary" data-m="yes">${esc(okLabel)}</button></div>`);
+    const b = modal(`<h2>Are you sure?</h2><p>${esc(msg)}</p><div class="acts-r"><button class="btn text" data-m="no">Cancel</button><button class="btn primary" data-m="yes">${esc(okLabel)}</button></div>`);
     b.addEventListener('click', (e) => { const m = e.target.closest('[data-m]'); if (m) { closeModal(); res(m.dataset.m === 'yes'); } });
   });
 }
 function newPathModal() {
-  const b = modal(`<h2>New path</h2><div class="tabs" style="margin-bottom:14px"><button class="on" data-tab="blank">Blank</button><button data-tab="gen">✦ Generate with Claude</button></div>
-  <div id="tab-blank"><div class="field"><label>Title</label><input id="np-title" placeholder="Learn Rust"></div><div class="field"><label>Goal</label><input id="np-goal" placeholder="Build a small CLI tool by February"></div><div class="field"><label>Why</label><textarea id="np-why" rows="2"></textarea></div><button class="btn primary" data-act="np-blank">Create path</button></div>
+  const b = modal(`<h2>New path</h2><div class="tabs"><button class="on" data-tab="blank">Blank</button><button data-tab="gen">Generate with Claude</button></div>
+  <div id="tab-blank"><div class="field"><label>Title</label><input id="np-title" placeholder="Learn Rust"></div><div class="field"><label>Goal</label><input id="np-goal" placeholder="Build a small CLI tool by February"></div><div class="field"><label>Why</label><textarea id="np-why" rows="2"></textarea></div><div class="acts-r"><button class="btn primary" data-act="np-blank">Create path</button></div></div>
   <div id="tab-gen" hidden><div class="field"><label>Topic</label><input id="g-topic" placeholder="Linear algebra for ML"></div>
-  <div class="grid g2"><div class="field"><label>Current level</label><select id="g-level"><option>Complete beginner</option><option>Some basics</option><option>Intermediate</option><option>Advanced</option></select></div>
+  <div class="fgrid"><div class="field"><label>Current level</label><select id="g-level"><option>Complete beginner</option><option>Some basics</option><option>Intermediate</option><option>Advanced</option></select></div>
   <div class="field"><label>Time per day</label><select id="g-time"><option>15 min</option><option selected>30 min</option><option>1 hour</option><option>2 hours</option><option>3+ hours</option></select></div></div>
-  <div class="field"><label>Target date (optional)</label><input id="g-date" type="date"></div><div class="field"><label>Learning style notes</label><textarea id="g-style" rows="2" placeholder="Prefer videos + small projects…"></textarea></div><button class="btn primary" data-act="np-gen">✦ Generate</button></div>`);
+  <div class="field"><label>Target date (optional)</label><input id="g-date" type="date"></div><div class="field"><label>Learning style notes</label><textarea id="g-style" rows="2" placeholder="Prefer videos + small projects…"></textarea></div><div class="acts-r"><button class="btn primary" data-act="np-gen">Generate</button></div></div>`);
   b.addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]'); if (!t) return;
     b.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === t));
@@ -286,13 +308,19 @@ const remaining = () => (T.running ? Math.max(0, Math.round((T.endsAt - Date.now
 const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 const MODE = { work: 'Focus', break: 'Break', long: 'Long break' };
 const timerTitle = () => (T.running ? `${fmt(remaining())} · ${MODE[T.mode]} — Waypoint` : '');
+let timerSig = '';
 function renderTimer() {
   if (!S) return;
   const el = $('#timer');
   el.className = T.running ? (T.mode === 'work' ? 'run' : 'brk') : '';
-  el.innerHTML = `<div><div class="mode">${MODE[T.mode]}${T.cycles ? ` · ${T.cycles % 4}/4` : ''}</div><div class="time">${fmt(remaining())}</div></div>
-  ${T.task ? `<div class="att" title="${esc(T.task.title)}">🎯 ${esc(T.task.title)}<a href="#" data-act="detach" title="Detach"> ✕</a></div>` : ''}
-  <button class="icon-btn" data-act="t-toggle" title="Start / pause (space)">${T.running ? '⏸' : '▶'}</button><button class="icon-btn" data-act="t-skip" title="Skip">⏭</button><button class="icon-btn" data-act="t-reset" title="Reset">↺</button>`;
+  const sig = [T.mode, T.cycles, T.running, T.task?.title].join('|');
+  if (sig !== timerSig) {
+    timerSig = sig;
+    el.innerHTML = `<span class="mode">${MODE[T.mode]}${T.cycles ? ` · ${T.cycles % 4}/4` : ''}</span><span class="time"></span>
+    ${T.task ? `<span class="att" title="${esc(T.task.title)}"><span>${esc(T.task.title)}</span><a href="#" data-act="detach" title="Detach task">${icon('close', 12)}</a></span>` : ''}
+    <span class="tctl"><button class="icon-btn" data-act="t-toggle" title="Start / pause (space)">${icon(T.running ? 'pause' : 'play')}</button><button class="icon-btn" data-act="t-skip" title="Skip">${icon('skip')}</button><button class="icon-btn" data-act="t-reset" title="Reset">${icon('reset')}</button></span>`;
+  }
+  $('.time', el).textContent = fmt(remaining());
   if (T.running || document.title !== 'Waypoint') document.title = timerTitle() || 'Waypoint';
 }
 function tToggle() {
@@ -311,7 +339,7 @@ async function tComplete() {
   if (wasWork) {
     T.cycles++;
     const mins = Math.round(dur('work') / 60), task = T.task;
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Focus session done 🍅', { body: 'Take a break!' });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Focus session done', { body: 'Take a break!' });
     try { await api('/api/pomodoro', { minutes: mins, slug: task?.slug, taskId: task?.id, taskTitle: task?.title }); await refresh(); } catch {}
     setMode(nextAfterWork(), true);
   } else {
@@ -338,7 +366,7 @@ async function startPomoOn(slug, id) {
   if (t.status !== 'done' && t.status !== 'doing') await act('/api/task', { slug, id, action: 'status', value: 'doing' });
   T.task = { slug, id, title: t.title };
   T.mode = 'work'; T.left = 0; T.running = false; saveT(); tToggle();
-  toast('🍅 Focus started: ' + t.title);
+  toast('Focus started: ' + t.title);
 }
 
 // ---------- chat ----------
@@ -362,16 +390,17 @@ function mdRender(src) {
   close();
   return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]).replace(/<p>(<pre>[\s\S]*?<\/pre>)<\/p>/g, '$1');
 }
+const toolLine = (t) => { const [n, ...r] = t.split(' · '); const verb = { Edit: 'edited', MultiEdit: 'edited', Write: 'wrote', Read: 'read', Glob: 'searched', Grep: 'searched' }[n] || n.toLowerCase(); return `${verb}${r.length ? ' ' + r.join(' · ') : ''}`; };
 function renderChat() {
   const r = route();
   const q = ['Plan my session today', ...(r.name === 'path' ? ['Quiz me on this path'] : []), 'Summarize my learnings this week', 'Make tasks easier'];
   const el = $('#chat');
   const keep = $('.msgs', el)?.scrollTop, atBottom = !$('.msgs', el) || $('.msgs', el).scrollHeight - $('.msgs', el).scrollTop - $('.msgs', el).clientHeight < 60;
   const draft = $('#chat-in', el)?.value || '';
-  el.innerHTML = `<div class="chat-head"><b style="flex:1">✦ Claude</b><button class="btn sm" data-act="chat-new">New chat</button><button class="icon-btn" data-act="toggle-chat">✕</button></div>
-  <div class="msgs">${msgs.map((m) => `<div class="msg ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : (m.tools || []).map((t) => `<span class="tool">${esc(t)}</span>`).join('') + (m.text ? mdRender(m.text) : '<span class="dots muted">thinking</span>')}</div>`).join('') || '<div class="muted small" style="margin:auto;text-align:center">Ask Claude to build paths, split tasks, quiz you…<br>It edits your markdown files directly.</div>'}</div>
-  <div class="quick">${q.map((x) => `<button class="chip" data-act="quick" data-q="${esc(x)}" style="cursor:pointer">${esc(x)}</button>`).join('')}</div>
-  <div class="chat-in"><div class="row"><textarea id="chat-in" rows="2" placeholder="Message Claude…  (Enter to send)">${esc(draft)}</textarea>${busy ? '<button class="btn" data-act="chat-stop">■ Stop</button>' : '<button class="btn primary" data-act="chat-send">Send</button>'}</div><div class="muted small" style="margin-top:6px">Uses your Claude Code login — no API key.</div></div>`;
+  el.innerHTML = `<div class="chat-head"><b>Claude</b><button class="btn text sm" data-act="chat-new">New chat</button>${ib('close', 'Close', 'data-act="toggle-chat"')}</div>
+  <div class="msgs">${msgs.map((m) => `<div class="msg ${m.role}"><div class="who">${m.role === 'user' ? 'You' : 'Claude'}</div>${m.role === 'user' ? `<div class="body">${esc(m.text).replace(/\n/g, '<br>')}</div>` : (m.tools || []).map((t) => `<div class="tool">${esc(toolLine(t))}</div>`).join('') + `<div class="body">${m.text ? mdRender(m.text) : '<span class="dots muted">thinking</span>'}</div>`}</div>`).join('') || '<div class="chat-empty">Ask Claude to build paths, split tasks, quiz you. It edits your markdown files directly.</div>'}</div>
+  <div class="quick">${q.map((x) => `<button class="btn sm" data-act="quick" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+  <div class="chat-in"><div class="row"><textarea id="chat-in" rows="2" placeholder="Message Claude…  (Enter to send)">${esc(draft)}</textarea>${busy ? '<button class="btn" data-act="chat-stop">Stop</button>' : '<button class="btn primary" data-act="chat-send">Send</button>'}</div><div class="foot">Uses your Claude Code login — no API key.</div></div>`;
   const m = $('.msgs', el);
   if (m) m.scrollTop = atBottom ? m.scrollHeight : keep;
 }
@@ -402,12 +431,12 @@ async function sendChat(text) {
           let ev; try { ev = JSON.parse(ln.slice(5)); } catch { continue; }
           if (ev.t === 'text') reply.text += ev.v;
           else if (ev.t === 'tool') reply.tools.push(`${ev.name}${ev.detail ? ' · ' + ev.detail : ''}`);
-          else if (ev.t === 'error') reply.text += `\n\n⚠️ ${ev.v}`;
+          else if (ev.t === 'error') reply.text += `\n\nError: ${ev.v}`;
         }
         renderChat();
       }
     }
-  } catch (e) { if (e.name !== 'AbortError') reply.text += `\n\n⚠️ ${e.message}`; }
+  } catch (e) { if (e.name !== 'AbortError') reply.text += `\n\nError: ${e.message}`; }
   busy = false; ctrl = null; saveChat(); renderChat();
   await refresh().catch(() => {});
 }
@@ -436,7 +465,7 @@ document.addEventListener('click', async (e) => {
       sendChat(`Break down the task "${t.title}" in paths/${d.slug}.md into 3–6 small subtasks (5–20 min each, tagged and estimated). Add them as indented subtasks under it.`);
     }
     else if (a === 'extend') sendChat(`Extend the path in paths/${d.slug}.md: add 1–2 further modules that continue naturally from where it ends, following CLAUDE.md exactly. Keep tasks small (5–25 min) with ~Nm and #easy/#short/#deep tags. Reply with a short summary.`);
-    else if (a === 'raw') { const { text } = await api('/api/raw?slug=' + encodeURIComponent(d.slug)); modal(`<h2>Raw markdown · ${esc(d.slug)}.md</h2><textarea id="raw-ta" class="mono" spellcheck="false">${esc(text)}</textarea><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="close-modal">Cancel</button><button class="btn primary" data-act="raw-save" data-slug="${esc(d.slug)}">Save</button></div>`, true); }
+    else if (a === 'raw') { const { text } = await api('/api/raw?slug=' + encodeURIComponent(d.slug)); modal(`<h2>Edit markdown · ${esc(d.slug)}.md</h2><textarea id="raw-ta" class="mono" spellcheck="false">${esc(text)}</textarea><div class="acts-r"><button class="btn text" data-act="close-modal">Cancel</button><button class="btn primary" data-act="raw-save" data-slug="${esc(d.slug)}">Save</button></div>`, true); }
     else if (a === 'raw-save') { await api('/api/raw', { slug: d.slug, text: $('#raw-ta').value }, 'PUT'); closeModal(); toast('Saved'); await refresh(); }
     else if (a === 'close-modal') closeModal();
     else if (a === 'del-path') { if (await confirmModal(`Delete path "${pathBySlug(d.slug).title}"? It stays recoverable from the data folder's git history.`)) { await api('/api/path/delete', { slug: d.slug }); nav('#/'); await refresh(); } }
@@ -482,7 +511,7 @@ async function addLearning() {
   if (!v) return;
   i.value = '';
   await act('/api/learning', { text: v, path: $('#learn-path').value || undefined });
-  toast('Learning logged 💡');
+  toast('Learning logged');
   $('#learn-in')?.focus();
 }
 
@@ -532,8 +561,13 @@ function connectEvents() {
   es.addEventListener('change', () => { clearTimeout(rt); rt = setTimeout(() => refresh().catch(() => {}), 200); });
   es.addEventListener('claude', (ev) => { try { const b = JSON.parse(ev.data).busy; if (!b) clearTimeout(rt), (rt = setTimeout(() => refresh().catch(() => {}), 200)); } catch {} });
 }
-applyTheme(document.documentElement.dataset.theme || 'dark');
+applyTheme(document.documentElement.dataset.theme || 'light');
+$('#new-path-btn').innerHTML = icon('plus', 14) + 'New path';
+$('#chat-toggle').innerHTML = icon('sparkle', 14) + 'Claude';
 await refresh();
 renderTimer();
 if (msgs.length) renderChat();
 connectEvents();
+
+// re-fit the heatmap when the window is resized
+let _rz; addEventListener('resize', () => { clearTimeout(_rz); _rz = setTimeout(() => { if (document.querySelector('.heat')) renderView(); }, 150); });
