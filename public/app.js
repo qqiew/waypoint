@@ -36,6 +36,12 @@ function xpPop(n) {
 async function refresh() {
   const prev = S;
   S = await api('/api/state');
+  // Self-heal: let go of a timer task that is finished or no longer exists
+  // (it may have been ticked or deleted outside the app, e.g. by Claude).
+  if (T?.task) {
+    const tt = pathBySlug(T.task.slug)?.modules.flatMap((m) => m.tasks).find((x) => x.id === T.task.id);
+    if (!tt || tt.status === 'done') { T.task = null; saveT(); }
+  }
   if (prev) {
     const d = S.stats.totalXp - prev.stats.totalXp;
     if (d > 0) xpPop(d);
@@ -79,6 +85,8 @@ const ICONS = {
 };
 const icon = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const ib = (n, title, attrs = '') => `<button class="icon-btn" title="${esc(title)}" aria-label="${esc(title)}" ${attrs}>${icon(n)}</button>`;
+const plain = (s) => String(s ?? '').replace(/`/g, '');
+const titleHtml = (s) => esc(s).replace(/`([^`]+)`/g, '<code class="tc">$1</code>');
 const SIZES = ['easy', 'short', 'deep'];
 function metaHtml(t) {
   const parts = [];
@@ -110,6 +118,7 @@ function renderTop() {
 function renderView() {
   ui.pendingRender = false;
   const r = route(), v = $('#view');
+  if (r.name === 'path' && r.slug) ls.set('wp-last-path', r.slug);
   const top = v.scrollTop;
   if (r.name === 'path') v.innerHTML = pathPage(r);
   else if (r.name === 'learnings') v.innerHTML = learningsPage();
@@ -143,29 +152,58 @@ function heatmap() {
 }
 function qwRow(t) {
   return `<div class="item"><input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}>
-  <div class="grow"><div class="ttl"><span>${esc(t.title)}</span>${metaHtml(t)}</div></div>
+  <div class="grow"><div class="ttl"><span>${titleHtml(t.title)}</span>${metaHtml(t)}</div></div>
   <span class="where">${esc(t.pathTitle)}</span><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}"`)}</span></div>`;
 }
 const head = (label, right = '') => `<div class="sec-head"><span class="label">${label}</span>${right}</div>`;
+const STARTER = 'how-to-use-waypoint';
+function suggestions() {
+  const act = {};
+  for (const p of S.paths) for (const m of p.modules) for (const t of m.tasks) if (t.doneDate && t.doneDate > (act[p.slug] || '')) act[p.slug] = t.doneDate;
+  for (const x of S.sessions || []) if (x.slug && x.date > (act[x.slug] || '')) act[x.slug] = x.date;
+  const hasReal = S.paths.some((p) => p.slug !== STARTER);
+  const order = S.paths.map((p, i) => [p, i]).sort((a, b) => ((act[b[0].slug] || '') > (act[a[0].slug] || '') ? 1 : (act[b[0].slug] || '') < (act[a[0].slug] || '') ? -1 : a[1] - b[1])).map(([p]) => p);
+  const flat = (p) => p.modules.flatMap((m) => m.tasks).map((t) => ({ ...t, slug: p.slug, pathTitle: p.title }));
+  const doing = S.paths.flatMap((p) => flat(p).filter((t) => t.status === 'doing'));
+  const shown = new Set(doing.map((t) => t.slug + t.id));
+  const next = [];
+  for (const p of order) {
+    if (hasReal && p.slug === STARTER) continue;
+    const t = flat(p).find((x) => x.status !== 'done' && x.status !== 'doing' && !shown.has(x.slug + x.id));
+    if (t) { next.push(t); shown.add(t.slug + t.id); }
+  }
+  const quick = [];
+  for (const p of order) {
+    if (hasReal && p.slug === STARTER) continue;
+    for (const t of flat(p)) {
+      if (quick.length >= 5) break;
+      if (t.status === 'done' || shown.has(t.slug + t.id)) continue;
+      if (t.tags.includes('easy') || t.tags.includes('short') || (t.est && t.est <= 15)) { quick.push(t); shown.add(t.slug + t.id); }
+    }
+  }
+  return { doing, next, quick };
+}
 function dashboard() {
   const s = S.stats, goal = s.dailyGoal || 60, lp = s.span ? s.into / s.span : 0;
   const now = new Date(), td = s.days[now.toLocaleDateString('en-CA')] || { tasks: 0, pomos: 0 };
   const dateStr = `${now.toLocaleDateString('en-GB', { weekday: 'long' })}, ${now.getDate()} ${now.toLocaleDateString('en-GB', { month: 'long' })}`;
   const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const learn = S.learnings.slice(0, 5);
+  const learn = S.learnings.slice(0, 5), sug = suggestions();
   return `<div class="page">
   <h1>${dateStr}</h1><p class="lede muted">${pl(td.tasks, 'task')} and ${pl(td.pomos, 'pomodoro')} today · ${s.todayXp} of ${goal} XP</p>
   <div class="stats">
     <div class="stat"><div class="num">${s.level}<small>${esc(s.title)}</small></div><div class="label">Level<span>${s.into} / ${s.span} XP</span></div></div>
     <div class="stat"><div class="num">${s.streak}<small>day${s.streak === 1 ? '' : 's'}</small></div><div class="label">Streak<span>best ${s.bestStreak}</span></div></div>
     <div class="stat"><div class="num">${s.todayXp}<span class="of">/ ${goal} XP</span></div><div class="label">Today</div><div class="bar"><i style="width:${pct(Math.min(1, s.todayXp / goal))}%"></i></div></div>
-    <div class="stat"><div class="num">${(s.focusMinutes / 60).toFixed(1)}<small>hours</small></div><div class="label">Focus<span>${s.pomoCount} pomodoros</span></div></div>
+    <div class="stat"><div class="num">${s.focusMinutes < 60 ? `${s.focusMinutes}<small>min</small>` : `${(s.focusMinutes / 60).toFixed(1)}<small>hours</small>`}</div><div class="label">Focus<span>${s.pomoCount} pomodoros</span></div></div>
   </div>
   <div class="sec" style="margin-top:40px">${head('Activity')}${heatmap()}</div>
   <div class="cols">
     <div class="stack">
-      <div>${head('Quick wins')}${s.quickWins.map(qwRow).join('') || '<div class="empty">Nothing open. Add a path.</div>'}</div>
-      <div>${head('Next up')}${s.nextUp.map(qwRow).join('') || '<div class="empty">All caught up.</div>'}</div>
+${sug.doing.length ? `<div>${head('Continue')}${sug.doing.map(qwRow).join('')}</div>` : ''}
+      <div>${head('Next up')}${sug.next.map(qwRow).join('') || '<div class="empty">All caught up.</div>'}</div>
+      <div>${head('Quick wins')}${sug.quick.map(qwRow).join('') || '<div class="empty">Nothing open. Add a path.</div>'}</div>
+      
     </div>
     <div class="stack">
       <div>${head('Paths')}${S.paths.map((p) => `<a class="pl" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="empty">No paths yet.</div>'}</div>
@@ -183,7 +221,7 @@ function taskRow(slug, t) {
   const done = t.status === 'done', ed = ui.editing, a = `data-slug="${esc(slug)}" data-id="${esc(t.id)}"`;
   return `<div class="task ${done ? 'done' : ''}" style="margin-left:${t.depth * 24}px">
     <input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" ${a} ${done ? 'checked' : ''}>
-    <div class="tt"><div class="ttl"><span class="name">${esc(t.title)}</span>${t.status === 'doing' ? `<button class="doing-tag" data-act="status" data-status="todo" ${a} title="Click to reset">in progress</button>` : ''}${metaHtml(t)}${linksHtml(t)}</div>
+    <div class="tt"><div class="ttl"><span class="name">${titleHtml(t.title)}</span>${t.status === 'doing' ? `<button class="doing-tag" data-act="status" data-status="todo" ${a} title="Click to reset">in progress</button>` : ''}${metaHtml(t)}${linksHtml(t)}</div>
     ${annHtml(t.notes)}
     ${ed === 'note:' + t.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Annotation… (Cmd/Ctrl+Enter to save)" data-save="note" ${a}></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
     ${ed === 'sub:' + t.id ? `<div class="inline-form"><input data-editor placeholder="Subtask title, e.g. Read intro ~5m #easy" data-save="subtask" ${a}><div class="row"><button class="btn sm primary" data-act="save-ed">Add</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
@@ -203,7 +241,7 @@ function listView(p) {
 }
 function boardCard(p, m, t) {
   return `<div class="card-task" draggable="true" data-drag="${esc(t.id)}" data-slug="${esc(p.slug)}"><div class="mod">${esc(m.title)}</div>
-  <div class="ct"><div>${esc(t.title)}</div><div class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</div></div>${metaHtml(t)}</div>`;
+  <div class="ct"><div>${titleHtml(t.title)}</div><div class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</div></div>${metaHtml(t)}</div>`;
 }
 function boardView(p) {
   const cols = [['todo', 'Todo'], ['doing', 'Doing'], ['done', 'Done']];
@@ -231,7 +269,7 @@ function mapView(p) {
   }).join('');
   const flag = `<g transform="translate(${W / 2 - 7} ${fy - 11})"><path d="M1 0v24" stroke="var(--ink-2)" stroke-width="1.5" stroke-linecap="round"/><rect x="1" y="0" width="12" height="9" fill="var(--accent)"/></g>`;
   const sel = p.modules.find((m) => m.id === ui.panelMod);
-  const panel = sel ? `<div class="sidepanel"><div class="ph"><h3>${esc(sel.title)}</h3>${ib('close', 'Close', 'data-act="close-panel"')}</div>${annHtml(sel.notes)}<div>${sel.tasks.map((t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${esc(t.title)}${annHtml(t.notes)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`).join('')}</div></div>` : `<div class="sidepanel hint">Select a stop on the trail to see its tasks.</div>`;
+  const panel = sel ? `<div class="sidepanel"><div class="ph"><h3>${esc(sel.title)}</h3>${ib('close', 'Close', 'data-act="close-panel"')}</div>${annHtml(sel.notes)}<div>${sel.tasks.map((t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${titleHtml(t.title)}${annHtml(t.notes)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`).join('')}</div></div>` : `<div class="sidepanel hint">Select a stop on the trail to see its tasks.</div>`;
   return `<div class="roadmap"><svg viewBox="0 0 ${W} ${H}">${lines}${nodes}${flag}
     <text class="rm-goal" x="${W / 2}" y="${fy + 44}" text-anchor="middle">${esc((p.meta.goal || 'Goal').slice(0, 56))}</text></svg>${panel}</div>`;
 }
@@ -250,12 +288,12 @@ function pathPage(r) {
 
 // ---------- learnings ----------
 function learningsPage() {
-  const q = ui.learnQ.toLowerCase();
+  const q = ui.learnQ.toLowerCase(), lastPath = ls.get('wp-last-path', '');
   const items = S.learnings.filter((l) => (!ui.learnFilter || l.path === ui.learnFilter) && (!q || l.text.toLowerCase().includes(q)));
   const groups = {};
   items.forEach((l) => (groups[l.date] ||= []).push(l));
   return `<div class="page narrow"><h1>Learnings</h1><p class="lede muted">Log what clicked today. +5 XP each.</p>
-  <div class="logbar"><input id="learn-in" placeholder="What did you learn?"><select id="learn-path"><option value="">No path</option>${S.paths.map((p) => `<option value="${esc(p.slug)}">${esc(p.title)}</option>`).join('')}</select><button class="btn primary" data-act="add-learning">Log</button></div>
+  <div class="logbar"><input id="learn-in" placeholder="What did you learn?"><select id="learn-path"><option value="">No path</option>${S.paths.map((p) => `<option value="${esc(p.slug)}" ${p.slug === lastPath ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select><button class="btn primary" data-act="add-learning">Log</button></div>
   <div class="filters"><input id="learn-q" placeholder="Search learnings" value="${esc(ui.learnQ)}"><select id="learn-filter"><option value="">All paths</option>${S.paths.map((p) => `<option value="${esc(p.slug)}" ${ui.learnFilter === p.slug ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
   ${Object.keys(groups).sort().reverse().map((d) => `<div class="lgroup"><h2>${fmtDate(d)}</h2>${groups[d].map((l) => `<div class="lent"><div class="grow">${esc(l.text)}</div>${l.path ? `<span class="pth">${esc(l.path)}</span>` : ''}</div>`).join('')}</div>`).join('') || '<div class="empty" style="margin-top:32px">Nothing here yet.</div>'}</div>`;
 }
@@ -263,11 +301,14 @@ function learningsPage() {
 // ---------- settings ----------
 function settingsPage() {
   const s = S.settings, x = S.stats.xpTable;
-  const f = (id, label, val) => `<div class="frow"><label for="${id}">${label}</label><div><input id="${id}" type="number" value="${esc(val)}" min="1"></div></div>`;
+  const f = (id, label, val, min, max, step = 1) => `<div class="frow"><label for="${id}">${label}</label><div><input id="${id}" type="number" value="${esc(val)}" min="${min}" max="${max}" step="${step}"></div></div>`;
+  const models = [['sonnet', 'Sonnet: fast, uses less of your plan'], ['opus', 'Opus: most capable'], ['haiku', 'Haiku: fastest, lightest']];
+  const cur = s.model || 'sonnet';
+  const opts = (models.some(([v]) => v === cur) ? models : [...models, [cur, `Custom: ${cur}`]]).map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
   return `<div class="page narrow"><h1>Settings</h1>
-  <div class="sec" style="margin-top:32px">${f('s-goal', 'Daily XP goal', s.dailyGoalXp)}${f('s-work', 'Pomodoro focus (min)', s.pomoWork)}${f('s-break', 'Short break (min)', s.pomoBreak)}${f('s-long', 'Long break (min)', s.pomoLong)}
-  <div class="frow"><label for="s-model">Claude model</label><div><input id="s-model" list="models" value="${esc(s.model)}"><datalist id="models"><option value="sonnet"><option value="opus"><option value="haiku"></datalist></div></div>
-  <div class="frow chk"><label for="s-commit">Auto-commit</label><div class="ctl"><input type="checkbox" class="cb" id="s-commit" ${s.autoCommit ? 'checked' : ''}><span class="muted">Commit data folder changes to git</span></div></div>
+  <div class="sec" style="margin-top:32px">${f('s-goal', 'Daily XP goal', s.dailyGoalXp, 10, 500, 5)}${f('s-work', 'Pomodoro focus (min)', s.pomoWork, 5, 90)}${f('s-break', 'Short break (min)', s.pomoBreak, 1, 30)}${f('s-long', 'Long break (min)', s.pomoLong, 5, 60)}${f('s-every', 'Long break every', s.longEvery || 4, 2, 8)}
+  <div class="frow"><label for="s-model">Claude model</label><div><select id="s-model">${opts}</select></div></div>
+  <div class="frow chk"><label for="s-commit">Version history</label><div class="ctl"><input type="checkbox" class="cb" id="s-commit" ${s.autoCommit ? 'checked' : ''}><span class="muted">Keep an undo history of your data folder (uses git)</span></div></div>
   <div class="settings-actions"><button class="btn primary" data-act="save-settings">Save settings</button></div></div>
   <div class="sec">${head('Data folder')}<div style="padding-top:12px"><code>${esc(S.dataDir)}</code><div class="dim" style="margin-top:4px">Plain markdown files. Edit them anywhere; Waypoint updates live.</div></div></div>
   <div class="sec">${head('How XP works')}<div class="dim" style="padding:12px 0 4px">Level N starts at 50·N·(N−1) XP.</div><table class="xp">${[['#easy task', x.easy], ['#short task', x.short], ['Other task', x.normal], ['#deep task', x.deep], ['Pomodoro (25 min)', x.pomodoro], ['Learning logged', x.learning], ['Path completed', x.pathComplete]].map(([a, b]) => `<tr><td>${a}</td><td>+${b} XP</td></tr>`).join('')}</table></div></div>`;
@@ -307,10 +348,11 @@ function newPathModal() {
 // ---------- pomodoro timer ----------
 const T0 = { mode: 'work', running: false, endsAt: 0, left: 0, task: null, cycles: 0 };
 let T = { ...T0, ...ls.get('wp-timer', {}) };
+const longEvery = () => S?.settings.longEvery || 4;
 const dur = (m = T.mode) => 60 * (m === 'work' ? S?.settings.pomoWork || 25 : m === 'break' ? S?.settings.pomoBreak || 5 : S?.settings.pomoLong || 15);
 function pushTimer() {
   if (!NATIVE) return;
-  post({ type: 'timer', mode: T.mode, running: !!T.running, endsAt: T.running ? T.endsAt : null, remaining: remaining(), total: dur(), task: T.task?.title || null });
+  post({ type: 'timer', mode: T.mode, running: !!T.running, endsAt: T.running ? T.endsAt : null, remaining: remaining(), total: dur(), task: T.task ? plain(T.task.title) : null });
 }
 const saveT = () => { ls.set('wp-timer', T); pushTimer(); };
 const remaining = () => (T.running ? Math.max(0, Math.round((T.endsAt - Date.now()) / 1000)) : T.left || dur());
@@ -325,8 +367,8 @@ function renderTimer() {
   const sig = [T.mode, T.cycles, T.running, T.task?.title].join('|');
   if (sig !== timerSig) {
     timerSig = sig;
-    el.innerHTML = `<span class="mode">${MODE[T.mode]}${T.cycles ? ` · ${T.cycles % 4}/4` : ''}</span><span class="time"></span>
-    ${T.task ? `<span class="att" title="${esc(T.task.title)}"><span>${esc(T.task.title)}</span><a href="#" data-act="detach" title="Detach task">${icon('close', 12)}</a></span>` : ''}
+    el.innerHTML = `<span class="mode">${MODE[T.mode]}${T.cycles ? ` · ${(T.cycles - 1) % longEvery() + 1}/${longEvery()}` : ''}</span><span class="time"></span>
+    ${T.task ? `<span class="att" title="${esc(plain(T.task.title))}"><span>${esc(plain(T.task.title))}</span><a href="#" data-act="detach" title="Detach task">${icon('close', 12)}</a></span>` : ''}
     <span class="tctl"><button class="icon-btn" data-act="t-toggle" title="Start / pause (space)">${icon(T.running ? 'pause' : 'play')}</button><button class="icon-btn" data-act="t-skip" title="Skip">${icon('skip')}</button><button class="icon-btn" data-act="t-reset" title="Reset">${icon('reset')}</button></span>`;
   }
   $('.time', el).textContent = fmt(remaining());
@@ -341,7 +383,7 @@ function tToggle() {
   saveT(); renderTimer();
 }
 function setMode(m, start) { T.mode = m; T.left = 0; T.running = false; saveT(); if (start) tToggle(); else renderTimer(); }
-function nextAfterWork() { return T.cycles % 4 === 0 ? 'long' : 'break'; }
+function nextAfterWork() { return T.cycles % longEvery() === 0 ? 'long' : 'break'; }
 async function tComplete() {
   const wasWork = T.mode === 'work';
   T.running = false; if (!NATIVE) chime();
@@ -375,7 +417,7 @@ async function startPomoOn(slug, id) {
   if (t.status !== 'done' && t.status !== 'doing') await act('/api/task', { slug, id, action: 'status', value: 'doing' });
   T.task = { slug, id, title: t.title };
   T.mode = 'work'; T.left = 0; T.running = false; saveT(); tToggle();
-  toast('Focus started: ' + t.title);
+  toast('Focus started: ' + plain(t.title));
 }
 
 // ---------- chat ----------
@@ -407,7 +449,7 @@ function renderChat() {
   const keep = $('.msgs', el)?.scrollTop, atBottom = !$('.msgs', el) || $('.msgs', el).scrollHeight - $('.msgs', el).scrollTop - $('.msgs', el).clientHeight < 60;
   const draft = $('#chat-in', el)?.value || '';
   el.innerHTML = `<div class="chat-head"><b>Claude</b><button class="btn text sm" data-act="chat-new">New chat</button>${ib('close', 'Close', 'data-act="toggle-chat"')}</div>
-  <div class="msgs">${msgs.map((m) => `<div class="msg ${m.role}"><div class="who">${m.role === 'user' ? 'You' : 'Claude'}</div>${m.role === 'user' ? `<div class="body">${esc(m.text).replace(/\n/g, '<br>')}</div>` : (m.tools || []).map((t) => `<div class="tool">${esc(toolLine(t))}</div>`).join('') + `<div class="body">${m.text ? mdRender(m.text) : '<span class="dots muted">thinking</span>'}</div>`}</div>`).join('') || '<div class="chat-empty">Ask Claude to build paths, split tasks, quiz you. It edits your markdown files directly.</div>'}</div>
+  <div class="msgs">${msgs.map((m) => `<div class="msg ${m.role}"><div class="who">${m.role === 'user' ? 'You' : 'Claude'}</div>${m.role === 'user' ? `<div class="body">${esc(m.display || m.text).replace(/\n/g, '<br>')}</div>` : (m.tools || []).map((t) => `<div class="tool">${esc(toolLine(t))}</div>`).join('') + `<div class="body">${m.text ? mdRender(m.text) : '<span class="dots muted">thinking</span>'}</div>`}</div>`).join('') || '<div class="chat-empty">Ask Claude to build paths, split tasks, quiz you. It edits your markdown files directly.</div>'}</div>
   <div class="quick">${q.map((x) => `<button class="btn sm" data-act="quick" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div>
   <div class="chat-in"><div class="row"><textarea id="chat-in" rows="2" placeholder="Message Claude…  (Enter to send)">${esc(draft)}</textarea>${busy ? '<button class="btn" data-act="chat-stop">Stop</button>' : '<button class="btn primary" data-act="chat-send">Send</button>'}</div><div class="foot">Uses your Claude Code login — no API key.</div></div>`;
   const m = $('.msgs', el);
@@ -415,12 +457,12 @@ function renderChat() {
 }
 function setChat(open) { $('#chat').classList.toggle('closed', !open); $('#chat-toggle').classList.toggle('on', open); if (open) { renderChat(); setTimeout(() => $('#chat-in')?.focus(), 30); } }
 const chatOpen = () => !$('#chat').classList.contains('closed');
-async function sendChat(text) {
+async function sendChat(text, display) {
   text = (text || '').trim();
   if (!text || busy) return;
   setChat(true);
   const r = route();
-  msgs.push({ role: 'user', text });
+  msgs.push({ role: 'user', text, ...(display ? { display } : {}) });
   const reply = { role: 'claude', text: '', tools: [] };
   msgs.push(reply); busy = true; renderChat();
   ctrl = new AbortController();
@@ -457,8 +499,8 @@ document.addEventListener('click', async (e) => {
   const d = el.dataset, a = d.act;
   if (a === 'detach') e.preventDefault();
   try {
-    if (a === 'toggle') { e.stopPropagation(); const p = pathBySlug(d.slug), t = p.modules.flatMap((m) => m.tasks).find((x) => x.id === d.id); await act('/api/task', { slug: d.slug, id: d.id, action: 'status', value: t.status === 'done' ? 'todo' : 'done' }); }
-    else if (a === 'status') await act('/api/task', { slug: d.slug, id: d.id, action: 'status', value: d.status });
+    if (a === 'toggle') { e.stopPropagation(); const p = pathBySlug(d.slug), t = p.modules.flatMap((m) => m.tasks).find((x) => x.id === d.id); if (t.status !== 'done') detachIf(d.slug, d.id); await act('/api/task', { slug: d.slug, id: d.id, action: 'status', value: t.status === 'done' ? 'todo' : 'done' }); }
+    else if (a === 'status') { if (d.status === 'done') detachIf(d.slug, d.id); await act('/api/task', { slug: d.slug, id: d.id, action: 'status', value: d.status }); }
     else if (a === 'theme') applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     else if (a === 'new-path') newPathModal();
     else if (a === 'toggle-chat') setChat(!chatOpen());
@@ -467,13 +509,13 @@ document.addEventListener('click', async (e) => {
     else if (a === 'cancel-ed') { ui.editing = null; renderView(); }
     else if (a === 'save-ed') await saveEditor($('[data-editor]'));
     else if (a === 'del-note') await act('/api/note/delete', { slug: route().slug, line: Number(d.line) });
-    else if (a === 'del-task') { if (await confirmModal('Delete this task (and its subtasks/notes)?')) await act('/api/task', { slug: d.slug, id: d.id, action: 'delete' }); }
+    else if (a === 'del-task') { if (await confirmModal('Delete this task (and its subtasks/notes)?')) { detachIf(d.slug, d.id, true); await act('/api/task', { slug: d.slug, id: d.id, action: 'delete' }); } }
     else if (a === 'pomo-task') await startPomoOn(d.slug, d.id);
     else if (a === 'breakdown') {
       const p = pathBySlug(d.slug), t = p.modules.flatMap((m) => m.tasks).find((x) => x.id === d.id);
-      sendChat(`Break down the task "${t.title}" in paths/${d.slug}.md into 3–6 small subtasks (5–20 min each, tagged and estimated). Add them as indented subtasks under it.`);
+      sendChat(`Break down the task "${plain(t.title)}" in paths/${d.slug}.md into 3–6 small subtasks (5–20 min each, tagged and estimated). Add them as indented subtasks under it.`, `Break down: ${plain(t.title)}`);
     }
-    else if (a === 'extend') sendChat(`Extend the path in paths/${d.slug}.md: add 1–2 further modules that continue naturally from where it ends, following CLAUDE.md exactly. Keep tasks small (5–25 min) with ~Nm and #easy/#short/#deep tags. Reply with a short summary.`);
+    else if (a === 'extend') sendChat(`Extend the path in paths/${d.slug}.md: add 1–2 further modules that continue naturally from where it ends, following CLAUDE.md exactly. Keep tasks small (5–25 min) with ~Nm and #easy/#short/#deep tags. Reply with a short summary.`, `Extend this path: ${pathBySlug(d.slug)?.title || d.slug}`);
     else if (a === 'raw') { const { text } = await api('/api/raw?slug=' + encodeURIComponent(d.slug)); modal(`<h2>Edit markdown · ${esc(d.slug)}.md</h2><textarea id="raw-ta" class="mono" spellcheck="false">${esc(text)}</textarea><div class="acts-r"><button class="btn text" data-act="close-modal">Cancel</button><button class="btn primary" data-act="raw-save" data-slug="${esc(d.slug)}">Save</button></div>`, true); }
     else if (a === 'raw-save') { await api('/api/raw', { slug: d.slug, text: $('#raw-ta').value }, 'PUT'); closeModal(); toast('Saved'); await refresh(); }
     else if (a === 'close-modal') closeModal();
@@ -482,7 +524,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'close-panel') { ui.panelMod = null; renderView(); }
     else if (a === 'add-learning') await addLearning();
     else if (a === 'save-settings') {
-      await api('/api/settings', { dailyGoalXp: +$('#s-goal').value, pomoWork: +$('#s-work').value, pomoBreak: +$('#s-break').value, pomoLong: +$('#s-long').value, model: $('#s-model').value.trim() || 'sonnet', autoCommit: $('#s-commit').checked });
+      await api('/api/settings', { dailyGoalXp: +$('#s-goal').value, pomoWork: +$('#s-work').value, pomoBreak: +$('#s-break').value, pomoLong: +$('#s-long').value, longEvery: +$('#s-every').value, model: $('#s-model').value || 'sonnet', autoCommit: $('#s-commit').checked });
       toast('Settings saved'); T.left = 0; saveT(); await refresh();
     }
     else if (a === 'np-blank') { const title = $('#np-title').value.trim(); if (!title) return toast('Give it a title', 'err'); const { slug } = await api('/api/path', { title, goal: $('#np-goal').value, why: $('#np-why').value }); closeModal(); await refresh(); nav(`#/path/${slug}`); }
@@ -491,7 +533,7 @@ document.addEventListener('click', async (e) => {
       const msg = `Create a new learning path file in paths/ for: ${topic}. My level: ${$('#g-level').value}. Time available: ${$('#g-time').value}/day. Target: ${$('#g-date').value || 'none'}. Style: ${$('#g-style').value || 'no preference'}. Follow CLAUDE.md exactly: 4–8 modules, small tasks (5–25 min) with ~Nm and #easy/#short/#deep tags, real free resources as links, first module = very easy wins. Reply with a 3-line summary when done.`;
       closeModal();
       const before = new Set(S.paths.map((p) => p.slug));
-      await sendChat(msg);
+      await sendChat(msg, `Generate a path: ${topic} · ${$('#g-level').value} · ${$('#g-time').value}/day${$('#g-date').value ? ' · by ' + $('#g-date').value : ''}`);
       const fresh = S.paths.filter((p) => !before.has(p.slug));
       if (fresh.length) nav(`#/path/${fresh[fresh.length - 1].slug}`);
     }
@@ -502,10 +544,14 @@ document.addEventListener('click', async (e) => {
     else if (a === 'chat-new') { if (busy) ctrl?.abort(); await api('/api/chat/reset', {}); msgs = []; saveChat(); renderChat(); }
     else if (a === 'chat-send') { const i = $('#chat-in'); const v = i.value; i.value = ''; sendChat(v); }
     else if (a === 'chat-stop') { await api('/api/chat/stop', {}); }
-    else if (a === 'quick') sendChat(d.q + (route().name === 'path' ? ` (path: ${route().slug})` : ''));
+    else if (a === 'quick') sendChat(d.q + (route().name === 'path' ? ` (path: ${route().slug})` : ''), d.q);
   } catch (err) { console.error(err); }
 });
 
+function detachIf(slug, id, subtree) {
+  if (!T.task || T.task.slug !== slug) return;
+  if (T.task.id === id) { T.task = null; saveT(); renderTimer(); }
+}
 async function saveEditor(el) {
   if (!el) return;
   const v = el.value.trim(), d = el.dataset;
@@ -558,6 +604,7 @@ document.addEventListener('drop', async (e) => {
   e.preventDefault(); c.classList.remove('over');
   const id = dragId; dragId = null;
   const t = pathBySlug(c.dataset.slug).modules.flatMap((m) => m.tasks).find((x) => x.id === id);
+  if (t && c.dataset.col === 'done') detachIf(c.dataset.slug, id);
   if (t && t.status !== c.dataset.col) await act('/api/task', { slug: c.dataset.slug, id, action: 'status', value: c.dataset.col });
 });
 
