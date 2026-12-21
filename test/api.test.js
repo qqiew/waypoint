@@ -21,6 +21,8 @@ const post = (url, body) => call('POST', url, body);
 const state = async () => (await call('GET', '/api/state')).json;
 
 before(async () => {
+  // An unedited copy of the old format guide must be upgraded on start.
+  fs.copyFileSync(path.join(ROOT, 'test/fixtures/CLAUDE.v1.md'), path.join(DATA, 'CLAUDE.md'));
   server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), WAYPOINT_DATA: DATA }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
     try {
@@ -102,4 +104,39 @@ test('a corrupted settings file is repaired on read', async () => {
   const s = await state();
   assert.equal(s.settings.pomoWork, 25);
   assert.ok(!('junk' in s.settings));
+});
+
+test('an unedited old CLAUDE.md is upgraded to the current guide', async () => {
+  assert.equal(fs.readFileSync(path.join(DATA, 'CLAUDE.md'), 'utf8'), fs.readFileSync(path.join(ROOT, 'seed/CLAUDE.md'), 'utf8'));
+});
+
+test('deletes can be undone exactly', async () => {
+  const slug = 'how-to-use-waypoint';
+  const file = path.join(DATA, 'paths', slug + '.md');
+  const original = fs.readFileSync(file, 'utf8');
+  const p = (await state()).paths.find((x) => x.slug === slug);
+
+  const del = await post('/api/task', { slug, id: p.modules[0].tasks[0].id, action: 'delete' });
+  assert.equal(del.status, 200);
+  assert.ok(del.json.undo);
+  assert.notEqual(fs.readFileSync(file, 'utf8'), original);
+  assert.equal((await post('/api/undo', { id: del.json.undo })).status, 200);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+  const note = p.modules[0].notes[0];
+  const dn = await post('/api/note/delete', { slug, line: note.line });
+  assert.ok(dn.json.undo);
+  await post('/api/undo', { id: dn.json.undo });
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+  const dp = await post('/api/path/delete', { slug });
+  assert.ok(!fs.existsSync(file));
+  const r = await post('/api/undo', { id: dp.json.undo });
+  assert.equal(r.json.slug, slug);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+  const again = await post('/api/undo', { id: dp.json.undo });
+  assert.equal(again.status, 400, 'a token works once');
+  assert.match(again.json.error, /can't be undone/);
+  assert.equal((await post('/api/undo', { id: 'bogus' })).status, 400);
 });
