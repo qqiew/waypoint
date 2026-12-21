@@ -67,7 +67,7 @@ final class AppState: ObservableObject {
     func boot() {
         guard !booted else { return }
         booted = true
-        Log.write("app boot")
+        Log.write("app boot, data \(ServerManager.dataDir), port \(ServerManager.port)")
         Notifier.shared.setup()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Notifier.shared.refresh(askIfNeeded: false) }
@@ -158,6 +158,8 @@ final class AppState: ObservableObject {
             t.total = body["total"] as? Double ?? 0
             t.task = body["task"] as? String
             if t != timer { timer = t; updateBadge() }
+        case "chooseDataFolder": chooseDataFolder()
+        case "revealDataFolder": revealDataFolder()
         case "theme":
             let th = WebTheme(rawValue: body["theme"] as? String ?? "light") ?? .light
             theme = th
@@ -203,6 +205,7 @@ final class AppState: ObservableObject {
     // MARK: timer controls
     func toggleTimer() { js("waypointNative.toggle()") }
     func skipTimer() { js("waypointNative.skip()") }
+    func startNext() { js("waypointNative.startNext()") }
     func resetTimer() { js("waypointNative.reset()") }
     func go(_ hash: String) { showMainWindow(); js("waypointNative.go('\(hash)')") }
     func newPath() { showMainWindow(); js("waypointNative.newPath()") }

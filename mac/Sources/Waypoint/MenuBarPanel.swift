@@ -60,6 +60,10 @@ struct MenuBarPanel: View {
                         .buttonStyle(.bordered).tint(.primary).foregroundStyle(.primary)
                 }
                 .controlSize(.regular).padding(.top, 6)
+                if !t.running && !t.isActive {
+                    Button("Start next task") { state.startNext() }
+                        .buttonStyle(.bordered).tint(.primary).foregroundStyle(.primary).controlSize(.regular)
+                }
                 if state.notifications == .notDetermined || state.notifications == .denied {
                     HStack(spacing: 8) {
                         Text("Notifications are off").font(.caption).foregroundStyle(.secondary)

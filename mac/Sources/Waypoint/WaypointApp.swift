@@ -113,6 +113,10 @@ struct ErrorView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Waypoint couldn't start").font(.system(size: 30, design: .serif))
             Text(message).font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if message.contains("didn't answer") {
+                Text("If macOS asked for permission to access the data folder, allow it, then click Try again.")
+                    .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             ScrollView {
                 Text(log.isEmpty ? "(log is empty)" : log)
                     .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)

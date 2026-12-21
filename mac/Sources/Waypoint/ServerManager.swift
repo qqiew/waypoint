@@ -88,17 +88,22 @@ final class ServerManager {
         process = p
         Log.write("server: launched pid \(p.processIdentifier)")
 
-        for _ in 0..<75 { // 15 s
+        Log.write("server: waiting for health (up to 30 s)")
+        var waited = 0
+        for i in 0..<150 { // 30 s
             try? await Task.sleep(nanoseconds: 200_000_000)
-            if await healthy() { return .ready }
-            if exited { break }
+            if await healthy() { Log.write("server: healthy after \(String(format: "%.1f", Double(i + 1) * 0.2)) s"); return .ready }
+            if exited { Log.write("server: process exited while waiting"); break }
+            waited = i + 1
+            if waited == 75 { Log.write("server: still not answering after 15 s") }
         }
+        Log.write("server: giving up (waited \(Double(waited) * 0.2) s)")
         let tail = Self.logTail()
         let status: Int32 = p.isRunning ? 0 : p.terminationStatus
         let missingNode = status == 127 || tail.contains("command not found: node") || tail.contains("node: command not found")
         stop()
         if missingNode { return .failed("Node.js wasn't found. Install it with `brew install node`, then try again.") }
-        return .failed(exited ? "The server exited (status \(status))." : "The server didn't answer within 15 seconds.")
+        return .failed(exited ? "The server exited (status \(status))." : "The server didn't answer within 30 seconds.")
     }
 
     /// Stops the child process (not an attached external server).
