@@ -17,6 +17,12 @@ APP="$MAC/build/Waypoint.app"
 VERSION="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$REPO/package.json" | head -1)"
 VERSION="${VERSION:-0.1.0}"
 
+# Shift left: never package a server or UI that fails its tests.
+if [ "${SKIP_TESTS:-0}" != "1" ]; then
+  echo "==> npm test"
+  (cd "$REPO" && npm test --silent) || { echo "Tests failed: not building the app. (SKIP_TESTS=1 to override.)" >&2; exit 1; }
+fi
+
 echo "==> swift build (release)"
 swift build -c release --package-path "$MAC"
 BIN="$(swift build -c release --package-path "$MAC" --show-bin-path)/Waypoint"
