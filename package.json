@@ -1,0 +1,12 @@
+{
+  "name": "waypoint",
+  "version": "0.1.0",
+  "description": "Local study app: learning paths in markdown, pomodoros, streaks & XP, and a Claude coach via your Claude Code login.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  }
+}

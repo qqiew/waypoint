@@ -1,0 +1,4 @@
+node_modules/
+.DS_Store
+# your personal study data lives here and has its own git history
+data/
