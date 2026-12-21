@@ -147,3 +147,12 @@ test('learnings round-trip, newest first', () => {
   const l = md.parseLearnings(t);
   assert.deepEqual(l.map((x) => [x.text, x.path]), [['Second line', null], ['First', 'learn-rust']]);
 });
+
+test('learnings can be edited and deleted by line, keeping their date', () => {
+  const t = '# Learnings\n- 2026-01-02 · [a] One\n- 2026-01-03 · Two\n';
+  const e = md.editLearning(t, 1, { path: null, text: 'Uno' });
+  assert.equal(e, '# Learnings\n- 2026-01-02 · Uno\n- 2026-01-03 · Two\n');
+  assert.equal(md.deleteLearning(t, 2), '# Learnings\n- 2026-01-02 · [a] One\n');
+  assert.throws(() => md.deleteLearning(t, 0), /not found/);
+  assert.throws(() => md.editLearning(t, 9, { text: 'x' }), /not found/);
+});

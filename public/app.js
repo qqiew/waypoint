@@ -11,7 +11,7 @@ const ls = {
 };
 
 let S = null; // server state
-const ui = { allBadges: false, closed: new Set(), editing: null, panelMod: null, pendingRender: false, learnFilter: '', learnQ: '' };
+const ui = { allBadges: false, closed: new Set(), editing: null, panelMod: null, pendingRender: false, learnFilter: '', learnQ: '', lpath: undefined, lmore: false, draft: '', editL: null, editPath: undefined, flash: false };
 
 // ---------- api / toast / fx ----------
 async function api(url, body, method) {
@@ -214,7 +214,7 @@ function weekBlock() {
 const STEPS = [1, 3, 7, 14, 30, 60];
 const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
 const rkey = (l) => `${l.date}|${hash(l.text)}`;
-function dueLearnings() {
+function dueLearnings(limit = 3) {
   const rev = ls.get('wp-reviewed', {}), today = new Date(); today.setHours(12, 0, 0, 0);
   const out = [];
   for (const l of S.learnings) {
@@ -222,7 +222,7 @@ function dueLearnings() {
     const step = STEPS.filter((x) => x <= age).pop();
     if (step && step > (rev[rkey(l)] || 0)) out.push({ ...l, step });
   }
-  return out.slice(0, 3);
+  return out.slice(0, limit);
 }
 function reviewBlock() {
   const due = dueLearnings();
@@ -357,15 +357,44 @@ function pathPage(r) {
 }
 
 // ---------- learnings ----------
+const PROMPTS = ['What clicked today?', 'Explain one idea as if to a friend.', 'What surprised you?', "What mistake won't you make again?", 'What would you tell yourself from yesterday?'];
+const hl = (t, q) => q ? t.split(new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i')).map((x, i) => i % 2 ? `<mark>${esc(x)}</mark>` : esc(x)).join('') : esc(t);
+const pchips = (sel, scope) => {
+  const all = [{ slug: '', title: 'No path' }, ...S.paths], more = ui.lmore || scope === 'e' || all.length <= 6;
+  const shown = more ? all : all.slice(0, 6);
+  return `<div class="chips">${shown.map((p) => `<button type="button" class="chip ${p.slug === sel ? 'on' : ''}" data-act="lpath" data-scope="${scope}" data-slug="${esc(p.slug)}">${esc(p.title)}</button>`).join('')}${more ? '' : '<button type="button" class="linkbtn" data-act="lmore">More</button>'}</div>`;
+};
 function learningsPage() {
-  const q = ui.learnQ.toLowerCase(), lastPath = ls.get('wp-last-path', '');
-  const items = S.learnings.filter((l) => (!ui.learnFilter || l.path === ui.learnFilter) && (!q || l.text.toLowerCase().includes(q)));
-  const groups = {};
-  items.forEach((l) => (groups[l.date] ||= []).push(l));
-  return `<div class="page narrow"><h1>Learnings</h1><p class="lede muted">Log what clicked today. +5 XP each.</p>
-  <div class="logbar"><input id="learn-in" placeholder="What did you learn?"><select id="learn-path"><option value="">No path</option>${S.paths.map((p) => `<option value="${esc(p.slug)}" ${p.slug === lastPath ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select><button class="btn primary" data-act="add-learning">Log</button></div>
-  <div class="filters"><input id="learn-q" placeholder="Search learnings" value="${esc(ui.learnQ)}"><select id="learn-filter"><option value="">All paths</option>${S.paths.map((p) => `<option value="${esc(p.slug)}" ${ui.learnFilter === p.slug ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
-  ${Object.keys(groups).sort().reverse().map((d) => `<div class="lgroup"><h2>${fmtDate(d)}</h2>${groups[d].map((l) => `<div class="lent"><div class="grow">${esc(l.text)}</div>${l.path ? `<span class="pth">${esc(l.path)}</span>` : ''}</div>`).join('')}</div>`).join('') || '<div class="empty" style="margin-top:32px">Nothing here yet.</div>'}</div>`;
+  const q = ui.learnQ.trim().toLowerCase(), now = new Date(), wk = ymd(new Date(now.getTime() - 7 * 864e5));
+  const all = S.learnings, items = all.filter((l) => (!ui.learnFilter || l.path === ui.learnFilter) && (!q || l.text.toLowerCase().includes(q)));
+  const sel = ui.lpath ?? ls.get('wp-last-path', ''), n7 = all.filter((l) => l.date > wk).length;
+  const stat = [all.length && `${all.length} ${all.length === 1 ? 'note' : 'notes'}`, n7 && `${n7} this week`, S.paths.length && `${S.paths.length} ${S.paths.length === 1 ? 'path' : 'paths'}`].filter(Boolean).join(' · ');
+  const due = dueLearnings(Infinity), active = !!(q || ui.learnFilter);
+  const used = S.paths.filter((p) => all.some((l) => l.path === p.slug));
+  const title = (slug) => slug ? (pathBySlug(slug)?.title || slug) : '';
+  let last = '', lastMonth = '';
+  const rows = items.map((l, i) => {
+    const d = new Date(l.date + 'T12:00:00'), mo = d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), first = l.date !== last;
+    let h = '';
+    if (mo !== lastMonth) { h = `<div class="lmonth">${head(mo)}</div>`; lastMonth = mo; }
+    last = l.date;
+    const editing = ui.editL === l.line;
+    const gut = first ? `<div class="lday"><b>${d.getDate()}</b><span>${d.toLocaleDateString(undefined, { weekday: 'short' })}</span></div>` : '<div></div>';
+    const body = editing
+      ? `<div class="ledit"><textarea class="lin sm" id="learn-edit" rows="2" data-line="${l.line}">${esc(l.text)}</textarea>${pchips(ui.editPath ?? l.path ?? '', 'e')}<div class="row"><button class="btn primary sm" data-act="l-save" data-line="${l.line}">Save</button><button class="btn text sm" data-act="l-cancel">Cancel</button></div></div>`
+      : `<div class="ltext">${hl(l.text, q)}</div><div class="lmeta">${l.path ? `<button class="linkbtn" data-act="lf" data-slug="${esc(l.path)}">${esc(title(l.path))}</button>` : ''}</div>`;
+    const acts = editing ? '' : `<div class="lacts"><button class="btn text sm" data-act="l-edit" data-line="${l.line}">Edit</button><button class="btn text sm" data-act="rv-quiz" data-text="${esc(l.text)}">Quiz me</button><button class="btn text sm danger" data-act="l-del" data-line="${l.line}">Delete</button></div>`;
+    return `${h}<div class="lj ${first ? 'first' : ''} ${ui.flash && i === 0 && !active ? 'flash' : ''}">${gut}<div class="lbody">${body}</div>${acts}</div>`;
+  }).join('');
+  const empty = !all.length
+    ? `<div class="lempty"><p>Your notebook is empty. One line a day is enough: a fact, a surprise, a mistake you won't repeat.</p><ul><li>Closures capture variables, not values.</li><li>auto-fit collapses empty grid tracks; auto-fill keeps them.</li><li>Reviewing after 1, 3 and 7 days beats rereading.</li></ul></div>`
+    : `<div class="empty">No learnings match. <button class="linkbtn" data-act="lclear">Clear</button></div>`;
+  return `<div class="page narrow"><div class="lhead"><h1>Learnings</h1><span class="muted small">${esc(stat)}</span></div><p class="lede muted">Write down what clicked, in your own words. +5 XP each.</p>
+  <div class="composer"><textarea class="lin" id="learn-in" rows="2" placeholder="${esc(PROMPTS[Math.floor(Math.random() * PROMPTS.length)])}">${esc(ui.draft || '')}</textarea>
+  <div class="crow">${pchips(sel, 'c')}<div class="csave"><span class="muted small">⌘↵ to save</span><button class="btn primary sm" data-act="add-learning">Save</button></div></div></div>
+  ${due.length ? `<div class="lreview">${head('Up for review', `<span class="muted small">${due.length} due${due.length > 3 ? ` · <button class="linkbtn" data-act="rv-all">${ui.rvAll ? 'Show fewer' : 'Show all'}</button>` : ''}</span>`)}${(ui.rvAll ? due : due.slice(0, 3)).map((l) => `<div class="rv"><div class="rt">${esc(l.text)}</div><div class="rm"><time>${esc(new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}${l.path ? ' · ' + esc(title(l.path)) : ''}</time><button class="btn text sm" data-act="rv-ok" data-key="${esc(rkey(l))}" data-step="${l.step}">Still clear</button><button class="btn text sm" data-act="rv-quiz" data-text="${esc(l.text)}">Quiz me</button></div></div>`).join('')}</div>` : ''}
+  ${all.length ? `<div class="lfilter"><input id="learn-q" placeholder="Search" value="${esc(ui.learnQ)}"><div class="chips"><button class="chip ${ui.learnFilter ? '' : 'on'}" data-act="lf" data-slug="">All</button>${used.map((p) => `<button class="chip ${ui.learnFilter === p.slug ? 'on' : ''}" data-act="lf" data-slug="${esc(p.slug)}">${esc(p.title)}</button>`).join('')}</div></div>${active ? `<div class="lcount muted small">${items.length} of ${all.length} · <button class="linkbtn" data-act="lclear">Clear</button></div>` : ''}` : ''}
+  <div class="ljournal">${rows || empty}</div></div>`;
 }
 
 // ---------- settings ----------
@@ -589,10 +618,19 @@ document.addEventListener('click', async (e) => {
     else if (a === 'pomo-task') await startPomoOn(d.slug, d.id);
     else if (a === 'start-next') await startNext();
     else if (a === 'heat-toggle') { ls.set('wp-heat-year', !ls.get('wp-heat-year', false)); renderView(); }
+    else if (a === 'rv-all') { ui.rvAll = !ui.rvAll; renderView(); }
     else if (a === 'all-badges') { ui.allBadges = !ui.allBadges; renderView(); }
     else if (a === 'welcome-gen') { newPathModal(); document.querySelector('[data-tab=gen]')?.click(); }
     else if (a === 'welcome-tour') nav('#/path/' + STARTER);
     else if (a === 'weekly') sendChat('Read my path files in paths/ and learnings.md and write a short review of this week: what got done, what stalled, and a suggested focus for next week. Do not edit any files.', 'Weekly review');
+    else if (a === 'lpath') { if (d.scope === 'e') ui.editPath = d.slug; else ui.lpath = d.slug; el.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === el)); }
+    else if (a === 'lmore') { ui.lmore = true; renderView(); $('#learn-in')?.focus(); }
+    else if (a === 'lf') { ui.learnFilter = d.slug; renderView(); }
+    else if (a === 'lclear') { ui.learnFilter = ''; ui.learnQ = ''; renderView(); }
+    else if (a === 'l-edit') { ui.editL = Number(d.line); ui.editPath = undefined; renderView(); const t = $('#learn-edit'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+    else if (a === 'l-cancel') { ui.editL = null; renderView(); }
+    else if (a === 'l-save') await saveLearnEdit();
+    else if (a === 'l-del') await delUndo('/api/learning/delete', { line: Number(d.line) }, 'Learning deleted');
     else if (a === 'rv-ok') { const r = ls.get('wp-reviewed', {}); r[d.key] = Number(d.step); ls.set('wp-reviewed', r); renderView(); }
     else if (a === 'rv-quiz') sendChat(`Quiz me on this learning with 2 short questions, one at a time, and wait for my answer: "${d.text}". Do not edit any files.`, `Quiz me: ${d.text.slice(0, 40)}`);
     else if (a === 'data-change') post({ type: 'chooseDataFolder' });
@@ -647,23 +685,33 @@ async function saveEditor(el) {
   else if (d.save === 'subtask') await act('/api/task', { slug: d.slug, id: d.id, action: 'subtask', value: v });
   else if (d.save === 'mnote') await act('/api/module', { slug: d.slug, moduleId: d.id, action: 'note', value: v });
 }
+async function saveLearnEdit() {
+  const t = $('#learn-edit'), v = t?.value.trim();
+  if (!v) return;
+  const line = Number(t.dataset.line), l = S.learnings.find((x) => x.line === line), p = ui.editPath ?? l?.path ?? '';
+  ui.editL = null; ui.editPath = undefined;
+  await act('/api/learning/edit', { line, text: v, path: p || null });
+  toast('Saved');
+}
 async function addLearning() {
   const i = $('#learn-in'), v = i.value.trim();
   if (!v) return;
-  i.value = '';
-  await act('/api/learning', { text: v, path: $('#learn-path').value || undefined });
+  const p = ui.lpath ?? ls.get('wp-last-path', '');
+  i.value = ''; ui.draft = ''; ui.lpath = p; ls.set('wp-last-path', p); ui.flash = true;
+  try { await act('/api/learning', { text: v, path: p || undefined }); } finally { ui.flash = false; }
   toast('Learning logged');
   $('#learn-in')?.focus();
 }
 
 document.addEventListener('keydown', async (e) => {
   const t = e.target, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
-  if (e.key === 'Escape') { if ($('#modal-root').firstChild) closeModal(); else if (ui.editing) { ui.editing = null; renderView(); } return; }
+  if (e.key === 'Escape') { if ($('#modal-root').firstChild) closeModal(); else if (ui.editing || ui.editL != null) { ui.editing = null; ui.editL = null; renderView(); } return; }
   if (typing) {
     if (t.dataset.editor !== undefined && ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || (e.key === 'Enter' && t.tagName === 'INPUT'))) { e.preventDefault(); return saveEditor(t); }
     if (t.dataset.addtask !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.slug, moduleId: t.dataset.addtask, action: 'task', value: v }); }
     if (t.dataset.addmod !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.addmod, action: 'add', value: v }); }
-    if (t.id === 'learn-in' && e.key === 'Enter') return addLearning();
+    if (t.id === 'learn-in' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); return addLearning(); }
+    if (t.id === 'learn-edit' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); return saveLearnEdit(); }
     if (t.id === 'chat-in' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = t.value; t.value = ''; return sendChat(v); }
     if (t.id === 'np-title' && e.key === 'Enter') return $('[data-act=np-blank]').click();
     return;
@@ -675,9 +723,9 @@ document.addEventListener('keydown', async (e) => {
   else if (e.key === '/' && route().name === 'learnings') { e.preventDefault(); $('#learn-in')?.focus(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.classList?.contains('lin')) { const t = e.target; if (t.id === 'learn-in') ui.draft = t.value; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, t.classList.contains('sm') ? 120 : 160) + 'px'; }
   if (e.target.id === 'learn-q') { ui.learnQ = e.target.value; const pos = e.target.selectionStart; renderView(); const q = $('#learn-q'); q.focus(); q.setSelectionRange(pos, pos); }
 });
-document.addEventListener('change', (e) => { if (e.target.id === 'learn-filter') { ui.learnFilter = e.target.value; renderView(); } });
 document.addEventListener('focusout', () => setTimeout(() => { if (ui.pendingRender && !document.activeElement?.value) renderView(); }, 50));
 
 // drag & drop (board)

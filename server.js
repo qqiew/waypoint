@@ -125,10 +125,10 @@ async function editPath(slug, fn) {
 }
 
 // ---------- undo (in memory, last 30 destructive edits) ----------
-const undos = new Map(); // id -> { slug, text }
-function remember(slug, text) {
+const undos = new Map(); // id -> { slug, file, text }
+function remember(slug, text, file = pathFile(slug)) {
   const id = crypto.randomUUID().slice(0, 12);
-  undos.set(id, { slug, text });
+  undos.set(id, { slug, file, text });
   while (undos.size > 30) undos.delete(undos.keys().next().value);
   return id;
 }
@@ -242,9 +242,9 @@ const routes = {
   'POST /api/undo': async (b) => {
     const u = typeof b.id === 'string' && undos.get(b.id);
     if (!u) throw new v.ValidationError("That can't be undone any more.");
-    await fsp.writeFile(pathFile(u.slug), u.text);
+    await fsp.writeFile(u.file, u.text);
     undos.delete(b.id);
-    commitSoon('waypoint: undo in ' + u.slug);
+    commitSoon('waypoint: undo in ' + (u.slug || 'learnings'));
     return { ok: true, slug: u.slug };
   },
   'POST /api/pomodoro': async (b) => {
@@ -261,6 +261,19 @@ const routes = {
     await fsp.writeFile(LEARNINGS, md.appendLearning(await readText(LEARNINGS), l));
     commitSoon('waypoint: learning');
     return { ok: true };
+  },
+  'POST /api/learning/edit': async (b) => {
+    const l = v.learning(b);
+    const before = await readText(LEARNINGS);
+    await fsp.writeFile(LEARNINGS, md.editLearning(before, Number(b.line), l));
+    commitSoon('waypoint: edit learning');
+    return { ok: true };
+  },
+  'POST /api/learning/delete': async (b) => {
+    const before = await readText(LEARNINGS);
+    await fsp.writeFile(LEARNINGS, md.deleteLearning(before, Number(b.line)));
+    commitSoon('waypoint: delete learning');
+    return { ok: true, undo: remember(null, before, LEARNINGS) };
   },
   'POST /api/settings': async (b) => {
     const patch = v.settingsPatch(b);
@@ -325,7 +338,7 @@ const server = http.createServer(async (req, res) => {
     const file = path.join(ROOT, 'public', rel);
     if (!file.startsWith(path.join(ROOT, 'public'))) return json(res, 403, { error: 'Forbidden' });
     const data = await fsp.readFile(file).catch(() => fsp.readFile(path.join(ROOT, 'public', 'index.html')));
-    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'text/html' });
+    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'text/html', 'cache-control': 'no-cache' });
     res.end(data);
   } catch (e) {
     if (!(e instanceof v.ValidationError) && !/not found/i.test(e.message)) console.error(e);

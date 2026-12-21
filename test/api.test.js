@@ -140,3 +140,16 @@ test('deletes can be undone exactly', async () => {
   assert.match(again.json.error, /can't be undone/);
   assert.equal((await post('/api/undo', { id: 'bogus' })).status, 400);
 });
+
+test('edit, delete and undo a learning', async () => {
+  assert.equal((await post('/api/learning', { text: 'Edit me', path: 'how-to-use-waypoint' })).status, 200);
+  let l = (await state()).learnings.find((x) => x.text === 'Edit me');
+  assert.equal((await post('/api/learning/edit', { line: l.line, text: 'Edited', path: null })).status, 200);
+  l = (await state()).learnings.find((x) => x.text === 'Edited');
+  assert.equal(l.path, null);
+  const { json } = await post('/api/learning/delete', { line: l.line });
+  assert.ok(!(await state()).learnings.some((x) => x.text === 'Edited'));
+  assert.equal((await post('/api/undo', { id: json.undo })).status, 200);
+  assert.ok((await state()).learnings.some((x) => x.text === 'Edited'));
+  assert.equal((await post('/api/learning/delete', { line: 0 })).status, 400);
+});
