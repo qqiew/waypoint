@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as md from './lib/md.js';
 import { computeStats } from './lib/stats.js';
@@ -19,6 +20,9 @@ const LEARNINGS = path.join(DATA, 'learnings.md');
 
 
 // ---------- bootstrap data folder ----------
+// sha256 of earlier seed/CLAUDE.md versions that are safe to replace when unedited.
+const OLD_GUIDES = new Set(['59f37dcb14aee8e08385e91d8f2b7ee6d4647c1810e0b96b2c57b85286e33482']);
+
 async function bootstrap() {
   // Fill in whatever is missing from seed/ without ever overwriting the user's files.
   // (The folder may already exist but be empty, e.g. one just picked in the Mac app.)
@@ -26,6 +30,13 @@ async function bootstrap() {
   await fsp.mkdir(DATA, { recursive: true });
   for (const f of ['CLAUDE.md', 'learnings.md']) {
     if (!fs.existsSync(path.join(DATA, f))) await fsp.copyFile(path.join(SEED, f), path.join(DATA, f));
+  }
+  // Upgrade the format guide, but only if it is an unedited copy of an older version.
+  const guide = path.join(DATA, 'CLAUDE.md');
+  const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+  if (OLD_GUIDES.has(sha(await readText(guide)))) {
+    await fsp.copyFile(path.join(SEED, 'CLAUDE.md'), guide);
+    console.log('Updated CLAUDE.md to the latest format guide');
   }
   await fsp.mkdir(PATHS, { recursive: true });
   if (!(await fsp.readdir(PATHS)).some((f) => f.endsWith('.md'))) {
@@ -110,6 +121,16 @@ async function editPath(slug, fn) {
   if (!text) throw new Error('Path not found: ' + slug);
   await fsp.writeFile(f, fn(text));
   commitSoon('waypoint: update ' + slug);
+  return text; // the previous content, for undo
+}
+
+// ---------- undo (in memory, last 30 destructive edits) ----------
+const undos = new Map(); // id -> { slug, text }
+function remember(slug, text) {
+  const id = crypto.randomUUID().slice(0, 12);
+  undos.set(id, { slug, text });
+  while (undos.size > 30) undos.delete(undos.keys().next().value);
+  return id;
 }
 
 // ---------- live updates (SSE) ----------
@@ -168,7 +189,7 @@ const routes = {
   'POST /api/task': async (b) => {
     // {slug, id, action: status|pomo|note|delete|subtask, value}
     const val = v.taskAction(b);
-    await editPath(b.slug, (t) => {
+    const before = await editPath(b.slug, (t) => {
       switch (b.action) {
         case 'status': return md.setStatus(t, b.slug, b.id, val);
         case 'pomo': return md.addPomo(t, b.slug, b.id);
@@ -177,13 +198,13 @@ const routes = {
         case 'subtask': return md.addTask(t, b.slug, null, val, b.id);
       }
     });
-    return { ok: true };
+    return b.action === 'delete' ? { ok: true, undo: remember(b.slug, before) } : { ok: true };
   },
   'POST /api/note/delete': async (b) => {
     const line = Number(b.line);
     if (!Number.isInteger(line) || line < 0) throw new v.ValidationError('Note line is invalid.');
-    await editPath(b.slug, (t) => md.deleteNote(t, line));
-    return { ok: true };
+    const before = await editPath(b.slug, (t) => md.deleteNote(t, line));
+    return { ok: true, undo: remember(b.slug, before) };
   },
   'POST /api/module': async (b) => {
     // {slug, moduleId?, action: note|task|add, value}
@@ -211,9 +232,20 @@ const routes = {
     return { ok: true };
   },
   'POST /api/path/delete': async (b) => {
-    await fsp.unlink(pathFile(b.slug)); // recoverable from the data folder's git history
+    const f = pathFile(b.slug);
+    const before = await readText(f);
+    if (!before) throw new Error('Path not found: ' + b.slug);
+    await fsp.unlink(f); // also recoverable from the data folder's git history
     await commit('waypoint: delete path ' + b.slug);
-    return { ok: true };
+    return { ok: true, undo: remember(b.slug, before) };
+  },
+  'POST /api/undo': async (b) => {
+    const u = typeof b.id === 'string' && undos.get(b.id);
+    if (!u) throw new v.ValidationError("That can't be undone any more.");
+    await fsp.writeFile(pathFile(u.slug), u.text);
+    undos.delete(b.id);
+    commitSoon('waypoint: undo in ' + u.slug);
+    return { ok: true, slug: u.slug };
   },
   'POST /api/pomodoro': async (b) => {
     const s = v.pomodoro(b);
