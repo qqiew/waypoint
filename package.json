@@ -4,10 +4,13 @@
   "description": "Local study app: learning paths in markdown, pomodoros, streaks & XP, and a Claude coach via your Claude Code login.",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "mac": "bash mac/build.sh --install --open"
+    "mac": "bash mac/build.sh --install --open",
+    "test": "node --check public/app.js && node --test test/"
   }
 }
