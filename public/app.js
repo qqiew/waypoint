@@ -771,10 +771,12 @@ document.addEventListener('click', async (e) => {
     else if (a === 'np-blank') { const title = $('#np-title').value.trim(); if (!title) return toast('Give it a title', 'err'); const { slug } = await api('/api/path', { title, goal: $('#np-goal').value, why: $('#np-why').value }); closeModal(); await refresh(); nav(`#/path/${slug}`); }
     else if (a === 'np-gen') {
       const topic = $('#g-topic').value.trim(); if (!topic) return toast('Enter a topic', 'err');
-      const msg = `Create a new learning path file in paths/ for: ${topic}. My level: ${$('#g-level').value}. Time available: ${$('#g-time').value}/day. Target: ${$('#g-date').value || 'none'}. Style: ${$('#g-style').value || 'no preference'}. Follow CLAUDE.md exactly: ${sizeFor($('#g-time').value)} Small tasks (5–25 min) with ~Nm and #easy/#short/#deep tags, real free resources as links, first module = very easy wins. Reply with a 3-line summary when done.`;
+      // Read every field before closeModal() removes the form.
+      const level = $('#g-level').value, time = $('#g-time').value, date = $('#g-date').value, style = $('#g-style').value;
+      const msg = `Create a new learning path file in paths/ for: ${topic}. My level: ${level}. Time available: ${time}/day. Target: ${date || 'none'}. Style: ${style || 'no preference'}. Follow CLAUDE.md exactly: ${sizeFor(time)} Small tasks (5–25 min) with ~Nm and #easy/#short/#deep tags, real free resources as links, first module = very easy wins. Reply with a 3-line summary when done.`;
       closeModal();
       const before = new Set(S.paths.map((p) => p.slug));
-      await sendChat(msg, `Generate a path: ${topic} · ${$('#g-level').value} · ${$('#g-time').value}/day${$('#g-date').value ? ' · by ' + $('#g-date').value : ''}`);
+      await sendChat(msg, `Generate a path: ${topic} · ${level} · ${time}/day${date ? ' · by ' + date : ''}`);
       const fresh = S.paths.filter((p) => !before.has(p.slug));
       if (fresh.length) nav(`#/path/${fresh[fresh.length - 1].slug}`);
     }
@@ -794,7 +796,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'chat-send') { const i = $('#chat-in'); const v = i.value; i.value = ''; sendChat(v); }
     else if (a === 'chat-stop') { await api('/api/chat/stop', {}); }
     else if (a === 'quick') sendChat(d.q + (route().name === 'path' ? ` (path: ${route().slug})` : ''), d.q);
-  } catch (err) { console.error(err); }
+  } catch (err) { console.error(err); toast(`Something went wrong: ${err.message}`, 'err'); }
 });
 
 function detachIf(slug, id, subtree) {

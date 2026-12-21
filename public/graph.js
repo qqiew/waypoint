@@ -21,16 +21,17 @@ function build(S, slug) {
     let prev = null;
     p.modules.forEach((m, mi) => {
       const doing = m.tasks.some((t) => t.status === 'doing');
-      const mn = add({ id: `mod|${p.slug}|${m.id}`, kind: 'mod', r: 9, pi, mi, label: plain(m.title).replace(/^\d+\.\s*/, ''), tip: plain(m.title), status: statusOf(m.done, m.total, doing), progress: m.total ? m.done / m.total : 0 });
+      const mn = add({ id: `mod|${p.slug}|${m.id}`, kind: 'mod', r: 9, pi, mi, parent: pn, label: plain(m.title).replace(/^\d+\.\s*/, ''), tip: plain(m.title), status: statusOf(m.done, m.total, doing), progress: m.total ? m.done / m.total : 0 });
       link(pn, mn, 90);
       if (prev) link(prev, mn, 80, 'spine');
       prev = mn;
       const stack = [];
       m.tasks.forEach((t, ti) => {
         const d = t.depth || 0;
-        const tn = add({ id: `task|${p.slug}|${t.id}`, kind: d > 0 ? 'sub' : 'task', r: d > 0 ? 3.5 : 4.5, pi, mi, ti, label: trunc(plain(t.title), 40), tip: plain(t.title) + (t.est ? ` · ${t.est} min` : ''), status: t.status === 'done' ? 'done' : t.status === 'doing' ? 'doing' : 'todo' });
+        const tn = add({ id: `task|${p.slug}|${t.id}`, kind: d > 0 ? 'sub' : 'task', r: d > 0 ? 3.5 : 4.5, pi, mi, ti, label: trunc(plain(t.title), 34), tip: plain(t.title) + (t.est ? ` · ${t.est} min` : ''), status: t.status === 'done' ? 'done' : t.status === 'doing' ? 'doing' : 'todo' });
         stack.length = Math.min(stack.length, d);
         const parent = d > 0 && stack[d - 1] ? stack[d - 1] : mn;
+        tn.parent = parent;
         link(parent, tn, d > 0 && parent !== mn ? 22 : 38);
         stack[d] = tn;
       });
@@ -118,18 +119,72 @@ export function mountGraph(el, S, { slug, selected, onSelect } = {}) {
       ng.appendChild(svgEl('circle', { r: (n.kind === 'path' || n.kind === 'mod' ? ringR(n) + 2 : n.r + 3) }, 'g-sel'));
     }
     ng.prepend(body);
-    if (n.label) { const t = svgEl('text', { y: n.kind === 'path' ? n.r + 24 : n.kind === 'mod' ? n.r + 19 : n.r + 14 }, 'g-label'); t.textContent = n.label; ng.appendChild(t); }
+    if (n.label) {
+      // Labels live in a group scaled by 1/zoom so they keep a fixed on-screen size; layoutLabels() places or hides them.
+      const lg = svgEl('g', {}, 'g-lab'), t = svgEl('text', {}, 'g-label');
+      t.textContent = n.label; lg.appendChild(t); ng.appendChild(lg);
+      n.lg = lg; n.tx = t; n.fs = n.kind === 'path' ? 15 : n.kind === 'mod' ? 12 : 11;
+    }
     n.el = ng; nodeG.appendChild(ng);
   }
   const byEl = (t) => { const e = t.closest && t.closest('.g-node'); return e ? g.byId.get(e.getAttribute('data-id')) : null; };
+
+  let sel = selected || null, hot = null;
+
+  // ----- labels: greedy placement, no overlaps -----
+  // Each label tries a few spots around its node (outward from its parent first) and is hidden if every
+  // spot would cover another label or node. Selected/hovered labels go first, then paths, modules, tasks.
+  let labK = 0;
+  const layoutLabels = () => {
+    if (!view) return;
+    const k = view.k, gap = 4, pad = 3, boxes = [];
+    const scr = (n) => [n.x * k + view.x, n.y * k + view.y];
+    const nodeR = (n) => (n.kind === 'path' || n.kind === 'mod' ? ringR(n) : n.r + 1) * k;
+    for (const n of g.nodes) { const [x, y] = scr(n), R = nodeR(n); boxes.push([x - R, y - R, x + R, y + R, n]); }
+    const hits = (b, own) => { for (const o of boxes) if (o[4] !== own && b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) return true; return false; };
+    const rank = (n) => (n.id === sel || n === hot ? 0 : n.kind === 'path' ? 1 : n.kind === 'mod' ? 2 : n.status === 'doing' ? 3 : n.kind === 'task' ? 4 : 5);
+    const labeled = g.nodes.filter((n) => n.lg).sort((a, b) => rank(a) - rank(b));
+    const setK = k !== labK; labK = k;
+    for (const n of labeled) {
+      if (setK) n.lg.setAttribute('transform', `scale(${1 / k})`);
+      if (!n.lw) n.lw = n.tx.getComputedTextLength();
+      const [x, y] = scr(n), R = nodeR(n), w = n.lw, h = n.fs * 1.2;
+      const forced = n.id === sel || n === hot;
+      const off = x < -300 || x > W + 300 || y < -100 || y > H + 100;
+      let pick = null;
+      if (!off && (forced || n.kind === 'path' || n.kind === 'mod' || k >= 0.9)) {
+        const c = {
+          below: { x: 0, y: R + gap + h / 2, a: 'middle', b: [-w / 2, R + gap, w / 2, R + gap + h] },
+          above: { x: 0, y: -(R + gap + h / 2), a: 'middle', b: [-w / 2, -(R + gap + h), w / 2, -(R + gap)] },
+          right: { x: R + gap, y: 0, a: 'start', b: [R + gap, -h / 2, R + gap + w, h / 2] },
+          left: { x: -(R + gap), y: 0, a: 'end', b: [-(R + gap + w), -h / 2, -(R + gap), h / 2] },
+        };
+        let order = ['below', 'above', 'right', 'left'];
+        if (n.parent) {
+          const dx = n.x - n.parent.x, dy = n.y - n.parent.y;
+          order = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? ['right', 'below', 'above', 'left'] : ['left', 'below', 'above', 'right'])
+            : (dy > 0 ? ['below', 'right', 'left', 'above'] : ['above', 'right', 'left', 'below']);
+        }
+        for (const o of order) {
+          const b = c[o].b, bb = [x + b[0] - pad, y + b[1] - pad, x + b[2] + pad, y + b[3] + pad];
+          if (forced || !hits(bb, n)) { pick = c[o]; boxes.push([...bb, n]); break; }
+        }
+      }
+      const key = pick ? `${pick.x.toFixed(1)}|${pick.y.toFixed(1)}|${pick.a}` : '';
+      if (key === n.lkey) continue;
+      n.lkey = key;
+      n.lg.classList.toggle('off', !pick);
+      if (pick) { n.tx.setAttribute('x', pick.x.toFixed(1)); n.tx.setAttribute('y', pick.y.toFixed(1)); n.tx.setAttribute('text-anchor', pick.a); }
+    }
+  };
 
   // ----- view -----
   let W = el.clientWidth || 800, H = el.clientHeight || 500;
   let view = store.view || null;
   const applyView = () => {
     root.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
-    el.classList.toggle('zoomed', view.k > 1.6);
     store.view = view;
+    layoutLabels();
   };
   const fit = () => {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -155,6 +210,7 @@ export function mountGraph(el, S, { slug, selected, onSelect } = {}) {
     for (const e of g.edges) { e.el.setAttribute('x1', e.a.x.toFixed(1)); e.el.setAttribute('y1', e.a.y.toFixed(1)); e.el.setAttribute('x2', e.b.x.toFixed(1)); e.el.setAttribute('y2', e.b.y.toFixed(1)); }
     for (const n of g.nodes) store.pos.set(n.id, { x: n.x, y: n.y, pinned: n.pinned });
     store.alpha = alpha;
+    layoutLabels();
   };
 
   // ----- simulation -----
@@ -207,14 +263,14 @@ export function mountGraph(el, S, { slug, selected, onSelect } = {}) {
   if (alpha > 0 && !reduced) raf = requestAnimationFrame(loop);
 
   // ----- highlight -----
-  let sel = selected || null, hot = null;
-  const setSel = (id) => { sel = id || null; for (const n of g.nodes) n.el.classList.toggle('sel', n.id === sel); };
+  const setSel = (id) => { sel = id || null; for (const n of g.nodes) n.el.classList.toggle('sel', n.id === sel); layoutLabels(); };
   const setHot = (n) => {
     if (hot === n) return; hot = n;
     el.classList.toggle('has-hot', !!n);
     const nb = new Set(); if (n) { nb.add(n); for (const e of g.edges) { if (e.a === n) nb.add(e.b); if (e.b === n) nb.add(e.a); } }
     for (const m of g.nodes) { m.el.classList.toggle('hl', nb.has(m)); m.el.classList.toggle('hot', m === n); }
     for (const e of g.edges) e.el.classList.toggle('hl', !!n && (e.a === n || e.b === n));
+    layoutLabels();
     if (!n) tip.style.display = 'none';
   };
   const showTip = (n, ev) => {

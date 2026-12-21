@@ -29,12 +29,11 @@
 .graph .g-sel { display: none; fill: none; stroke: var(--ink); stroke-width: 2; }
 .graph .g-node.sel .g-sel { display: block; }
 
-.graph .g-label { font-family: var(--ui); font-size: 12px; fill: var(--ink-2); text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
+.graph .g-label { font-family: var(--ui); font-size: 12px; fill: var(--ink-2); dominant-baseline: central; pointer-events: none; paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
 .graph .g-node.path .g-label { font-family: var(--serif); font-size: 15px; fill: var(--ink); }
-.graph .g-node.task .g-label, .graph .g-node.sub .g-label { display: none; font-size: 11px; fill: var(--muted); }
-.graph.zoomed .g-node.task .g-label, .graph.zoomed .g-node.sub .g-label,
-.graph .g-node.task.hot .g-label, .graph .g-node.sub.hot .g-label,
-.graph .g-node.task.sel .g-label, .graph .g-node.sub.sel .g-label { display: block; }
+.graph .g-node.task .g-label, .graph .g-node.sub .g-label { font-size: 11px; fill: var(--muted); }
+.graph .g-node.hot .g-label, .graph .g-node.sel .g-label { fill: var(--ink); }
+.graph .g-lab.off { visibility: hidden; }
 
 .graph.has-hot .g-node, .graph.has-hot .g-edge { opacity: .25; }
 .graph.has-hot .g-node.hl { opacity: 1; }
