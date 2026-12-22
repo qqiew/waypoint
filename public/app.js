@@ -16,10 +16,23 @@ const ui = { allBadges: false, closed: new Set(), editing: null, panelMod: null,
 
 // ---------- api / toast / fx ----------
 async function api(url, body, method) {
-  const r = await fetch(url, { method: method || (body === undefined ? 'GET' : 'POST'), headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  let r;
+  try {
+    r = await fetch(url, { method: method || (body === undefined ? 'GET' : 'POST'), headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (e) {
+    setOffline(true);
+    e.offline = true;
+    throw e;
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { toast(j.error || 'Request failed', 'err'); throw new Error(j.error || r.status); }
   return j;
+}
+// Shown for as long as the server can't be reached.
+function setOffline(on) {
+  const el = $('#offline');
+  el.hidden = !on;
+  el.textContent = on ? `Can't reach Waypoint's server, so changes aren't being saved. ${NATIVE ? 'Quit and reopen Waypoint.' : 'Start it again with "npm start"; this page reconnects by itself.'}` : '';
 }
 function toast(msg, kind = '', ms = 3200, action = null) {
   const el = document.createElement('div');
@@ -350,9 +363,11 @@ function dashboard() {
   const sug = suggestions(), list = [...sug.doing, ...sug.next];
   if (ui.upLen !== list.length) { ui.upLen = list.length; ui.upIdx = 0; }
   const i = Math.min(ui.upIdx || 0, Math.max(0, list.length - 1));
-  const shown = workRunning() ? null : list[i];
+  const fresh = s.totalXp === 0 && !(S.sessions || []).length;
+  // The welcome box stands in for the Up next card, so that card's task stays in the list below.
+  const shown = fresh || workRunning() ? null : list[i];
   const rest = list.filter((t) => t !== shown && !(workRunning() && t.slug === T.task.slug && t.id === T.task.id)).slice(0, 4);
-  const fresh = s.totalXp === 0 && !(S.sessions || []).length, year = ls.get('wp-heat-year', false);
+  const year = ls.get('wp-heat-year', false);
   const learn = S.learnings.slice(0, 3), reached = s.todayXp >= goal;
   const summary = td.tasks || td.pomos || s.todayXp ? `${s.todayXp} of ${goal} XP so far. ${pl(td.tasks, 'task')} and ${pl(td.pomos, 'pomodoro')}.` : 'Nothing logged yet today. One small task is enough to keep the streak.';
   const hours = s.focusMinutes < 60 ? `${s.focusMinutes} min` : `${(s.focusMinutes / 60).toFixed(1)} h`;
@@ -363,7 +378,7 @@ function dashboard() {
     <header class="greet"><div class="label">${dateStr}</div><h1>${greet}</h1><p class="lede muted">${summary}</p></header>
     <div class="goal"><div class="goal-top"><span class="dim">Daily goal</span>${reached ? '<span class="goal-hit">Goal reached</span>' : `<span class="dim">${s.todayXp} / ${goal} XP</span>`}</div><div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(goal, s.todayXp)}"><i style="width:${pct(Math.min(1, s.todayXp / goal))}%"></i></div></div>
     ${fresh ? welcome() : upNextBlock({ list, i })}
-    ${rest.length || sug.quick.length ? `<div class="tsec">${rest.length ? `${head('Then')}${rest.map(qwRow).join('')}` : ''}${sug.quick.length ? `<div class="quick"><span class="dim">Got 10 minutes?</span>${sug.quick.slice(0, 4).map((t) => `<button class="qchip" data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" title="Start a pomodoro on this">${titleHtml(t.title)}${t.est ? `<span class="dim"> · ${t.est}m</span>` : ''}</button>`).join('')}</div>` : ''}</div>` : ''}
+    ${rest.length || sug.quick.length ? `<div class="tsec">${rest.length ? `${head(fresh ? 'Up next' : 'Then')}${rest.map(qwRow).join('')}` : ''}${sug.quick.length ? `<div class="quick"><span class="dim">Got 10 minutes?</span>${sug.quick.slice(0, 4).map((t) => `<button class="qchip" data-act="pomo-task" data-slug="${esc(t.slug)}" data-id="${esc(t.id)}" title="Start a pomodoro on this">${titleHtml(t.title)}${t.est ? `<span class="dim"> · ${t.est}m</span>` : ''}</button>`).join('')}</div>` : ''}</div>` : ''}
     ${reviewBlock()}
     <div class="tsec">${head('Activity', `<button class="linkbtn" data-act="heat-toggle">${year ? 'Show 12 weeks' : 'Show year'}</button>`)}${heatmap()}</div>
   </div>
@@ -941,7 +956,12 @@ document.addEventListener('click', async (e) => {
     else if (a === 'chat-send') { const i = $('#chat-in'); const v = i.value; i.value = ''; sendChat(v); }
     else if (a === 'chat-stop') { await api('/api/chat/stop', {}); }
     else if (a === 'quick') sendChat(d.q + (route().name === 'path' ? ` (path: ${route().slug})` : ''), d.q);
-  } catch (err) { console.error(err); toast(`Something went wrong: ${err.message}`, 'err'); }
+  } catch (err) {
+    console.error(err);
+    if (a === 'toggle') renderView(); // untick a box whose change wasn't saved
+    if (!err.offline) toast(`Something went wrong: ${err.message}`, 'err');
+    else toast('Not saved', 'err');
+  }
 });
 
 function detachIf(slug, id, subtree) {
@@ -952,10 +972,13 @@ async function saveEditor(el) {
   if (!el) return;
   const v = el.value.trim(), d = el.dataset;
   if (!v) { ui.editing = null; return renderView(); }
+  const was = ui.editing;
   ui.editing = null; el.value = '';
+  try {
   if (d.save === 'note') await act('/api/task', { slug: d.slug, id: d.id, action: 'note', value: v });
   else if (d.save === 'subtask') await act('/api/task', { slug: d.slug, id: d.id, action: 'subtask', value: v });
   else if (d.save === 'mnote') await act('/api/module', { slug: d.slug, moduleId: d.id, action: 'note', value: v });
+  } catch (e) { el.value = v; ui.editing = was; throw e; }
 }
 async function saveLearnEdit() {
   const t = $('#learn-edit'), v = t?.value.trim();
@@ -970,7 +993,7 @@ async function addLearning() {
   if (!v) return;
   const p = ui.lpath ?? ls.get('wp-last-path', '');
   i.value = ''; ui.draft = ''; ui.lpath = p; ls.set('wp-last-path', p); ui.flash = true;
-  try { await act('/api/learning', { text: v, path: p || undefined }); } finally { ui.flash = false; }
+  try { await act('/api/learning', { text: v, path: p || undefined }); } catch (e) { i.value = v; ui.draft = v; throw e; } finally { ui.flash = false; }
   toast('Learning logged');
   $('#learn-in')?.focus();
 }
@@ -980,8 +1003,8 @@ document.addEventListener('keydown', async (e) => {
   if (e.key === 'Escape') { if ($('#modal-root').firstChild) closeModal(); else if (CH.full && chatOpen()) setChatFull(false); else if (ui.editing || ui.editL != null) { ui.editing = null; ui.editL = null; renderView(); } return; }
   if (typing) {
     if (t.dataset.editor !== undefined && ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || (e.key === 'Enter' && t.tagName === 'INPUT'))) { e.preventDefault(); return saveEditor(t); }
-    if (t.dataset.addtask !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.slug, moduleId: t.dataset.addtask, action: 'task', value: v }); }
-    if (t.dataset.addmod !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.addmod, action: 'add', value: v }); }
+    if (t.dataset.addtask !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.slug, moduleId: t.dataset.addtask, action: 'task', value: v }).catch(() => { t.value = v; }); }
+    if (t.dataset.addmod !== undefined && e.key === 'Enter' && t.value.trim()) { const v = t.value.trim(); t.value = ''; return act('/api/module', { slug: t.dataset.addmod, action: 'add', value: v }).catch(() => { t.value = v; }); }
     if (t.id === 'learn-in' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); return addLearning(); }
     if (t.id === 'learn-edit' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); return saveLearnEdit(); }
     if (t.id === 'chat-in' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = t.value; t.value = ''; return sendChat(v); }
@@ -1024,6 +1047,8 @@ window.addEventListener('hashchange', () => { ui.editing = null; ui.panelMod = n
 let rt = null;
 function connectEvents() {
   const es = new EventSource('/api/events');
+  es.onerror = () => setOffline(true);
+  es.onopen = () => { if ($('#offline').hidden) return; setOffline(false); refresh().catch(() => {}); };
   es.addEventListener('change', () => { clearTimeout(rt); rt = setTimeout(() => refresh().catch(() => {}), 200); });
   es.addEventListener('claude', (ev) => { try { const b = JSON.parse(ev.data).busy; if (!b) clearTimeout(rt), (rt = setTimeout(() => refresh().catch(() => {}), 200)); } catch {} });
 }

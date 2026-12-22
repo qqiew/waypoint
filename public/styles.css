@@ -328,6 +328,7 @@ code{font:12.5px var(--mono)}
 .field label{font-size:12px;color:var(--muted)}
 .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .mono{font-family:var(--mono);font-size:12.5px;min-height:360px}
+#offline{flex:none;padding:8px 40px;background:var(--danger);color:var(--on-accent);font-size:13px}
 #toasts{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:80;align-items:center;pointer-events:none}
 .toast{background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:4px;font-size:13px;animation:fadein 160ms ease;pointer-events:auto;display:flex;gap:16px;align-items:center}
 .toast-act{background:none;border:0;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0}
@@ -365,7 +366,7 @@ code{font:12.5px var(--mono)}
 .msg a{text-decoration:underline;text-underline-offset:3px;color:var(--accent)}
 .tool{font:12px/1.5 var(--mono);color:var(--muted);border-left:1px solid var(--rule-strong);padding-left:8px;margin:0 0 4px;overflow:hidden;text-overflow:ellipsis}
 .chat-empty{color:var(--muted);font-family:var(--serif);font-style:italic}
-.quick{display:flex;gap:8px;flex-wrap:wrap;padding:12px 24px}
+#chat .quick{display:flex;gap:8px;flex-wrap:wrap;padding:12px 24px}
 .chat-in{padding:12px 24px 16px;border-top:1px solid var(--rule)}
 .chat-in .row{align-items:flex-end;gap:8px}.chat-in textarea{resize:none;max-height:140px}
 .chat-in .foot{font-size:11px;color:var(--muted);margin-top:8px}
