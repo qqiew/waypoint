@@ -213,13 +213,14 @@ input.cb.doing::after{content:"";width:5px;height:5px;border-radius:1px;backgrou
 
 /* roadmap */
 .roadmap{display:flex;flex-wrap:wrap;gap:32px 48px;align-items:flex-start;margin-top:24px}
-.roadmap>svg{flex:1 1 360px;width:100%;max-width:480px;min-width:320px;height:auto;display:block;overflow:visible}
+.trail{flex:1 1 360px;max-width:480px;min-width:320px}
+.trail>svg{width:100%;height:auto;display:block;overflow:visible}
 .node{cursor:pointer}
 .rm-title{font:500 15px var(--serif);fill:var(--ink)}
 .rm-sub{font:12px var(--ui);fill:var(--muted);font-variant-numeric:tabular-nums}
 .node:hover .rm-title{text-decoration:underline}
 .node.future .rm-title{fill:var(--ink-2)}
-.rm-goal{font:italic 14px var(--serif);fill:var(--ink-2)}
+.rm-goal{margin:4px 24px 0;font:italic 14px/1.5 var(--serif);color:var(--ink-2);text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 .sidepanel{width:320px;flex:none;position:sticky;top:24px;background:var(--raised);border-left:1px solid var(--rule);padding:16px 24px}
 .sidepanel .ph{display:flex;align-items:center;gap:8px;padding-bottom:8px}
 .sidepanel .ph h3{flex:1;font:500 18px var(--serif)}

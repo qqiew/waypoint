@@ -430,7 +430,7 @@ function boardView(p) {
   return `<div class="board">${cols.map(([k, n]) => { const items = all.filter(([, t]) => t.status === k); return `<div class="col" data-col="${k}" data-slug="${esc(p.slug)}"><h3><span>${n}</span><span>${items.length}</span></h3>${items.map(([m, t]) => boardCard(p, m, t)).join('')}</div>`; }).join('')}</div>`;
 }
 function mapView(p) {
-  const n = p.modules.length, W = 460, step = 112, top = 44, fy = top + n * step, H = fy + 90;
+  const n = p.modules.length, W = 460, step = 112, top = 44, fy = top + n * step, H = fy + 20;
   const pos = p.modules.map((_, i) => [i % 2 ? 340 : 120, top + i * step]);
   const isDone = (m) => m.total > 0 && m.done === m.total;
   const cur = p.modules.findIndex((m) => m.done < m.total || m.total === 0);
@@ -451,8 +451,8 @@ function mapView(p) {
   const flag = `<g transform="translate(${W / 2 - 7} ${fy - 11})"><path d="M1 0v24" stroke="var(--ink-2)" stroke-width="1.5" stroke-linecap="round"/><rect x="1" y="0" width="12" height="9" fill="var(--accent)"/></g>`;
   const sel = p.modules.find((m) => m.id === ui.panelMod);
   const panel = sel ? `<div class="sidepanel"><div class="ph"><h3>${esc(sel.title)}</h3>${ib('close', 'Close', 'data-act="close-panel"')}</div>${annHtml(p.slug, sel.notes)}<div>${sel.tasks.map((t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${titleHtml(t.title)}${annHtml(p.slug, t.notes)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`).join('')}</div></div>` : `<div class="sidepanel hint">Select a stop on the trail to see its tasks.</div>`;
-  return `<div class="roadmap"><svg viewBox="0 0 ${W} ${H}">${lines}${nodes}${flag}
-    <text class="rm-goal" x="${W / 2}" y="${fy + 44}" text-anchor="middle">${esc((p.meta.goal || 'Goal').slice(0, 56))}</text></svg>${panel}</div>`;
+  return `<div class="roadmap"><div class="trail"><svg viewBox="0 0 ${W} ${H}">${lines}${nodes}${flag}</svg>
+    <p class="rm-goal">${esc(p.meta.goal || 'Goal')}</p></div>${panel}</div>`;
 }
 function pathPage(r) {
   const p = pathBySlug(r.slug);
