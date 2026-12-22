@@ -29,7 +29,13 @@ textarea{resize:vertical;width:100%}
 #sidebar{width:var(--side);flex:none;border-right:1px solid var(--rule);display:flex;flex-direction:column;min-height:0;transition:width 160ms ease}
 .brand-row{display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 16px;height:56px;flex:none;border-bottom:1px solid var(--rule);margin-bottom:12px}
 .brand{display:flex;align-items:center;gap:10px;font:500 18px var(--serif)}
-.brand img{display:block;flex:none}
+.brand .mark{display:block;flex:none}
+/* app icon, same drawing as public/icon.svg */
+:root,[data-theme=light]{--i-tile:#F6F4EF;--i-edge:#CFC8BA;--i-line:#A89E8A}
+[data-theme=dark]{--i-tile:#23211E;--i-edge:#3A3732;--i-line:#6F695E}
+.mark .i-tile{fill:var(--i-tile)}.mark .i-edge{stroke:var(--i-edge)}
+.mark .i-trail{fill:none;stroke:var(--i-line)}.mark .i-node{fill:var(--i-tile);stroke:var(--i-line)}
+.mark .i-pole{stroke:var(--accent)}.mark .i-goal{fill:var(--accent)}
 #sidebar .icon-btn{width:28px;height:28px;flex:none}
 #sidebar .icon-btn:hover{background:var(--accent-soft)}
 #nav,#side-paths{display:flex;flex-direction:column;gap:2px;padding:0 10px}

@@ -16,5 +16,7 @@ enum Palette {
 enum WebTheme: String {
     case light, dark
     var paper: NSColor { self == .dark ? Palette.paperDark : Palette.paperLight }
+    /// nil restores the bundle's own (light) icon.
+    var dockIcon: NSImage? { self == .dark ? Bundle.main.image(forResource: "AppIconDark") : nil }
     var appearance: NSAppearance? { NSAppearance(named: self == .dark ? .darkAqua : .aqua) }
 }

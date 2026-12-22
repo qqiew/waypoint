@@ -1,5 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
   <!-- The Mac app icon (mac/Support/make-icon.swift), with heavier lines so it reads at small sizes. -->
+  <style>
+    @media (prefers-color-scheme: dark) {
+      [fill="#F6F4EF"] { fill: #23211E }
+      [stroke="#CFC8BA"] { stroke: #3A3732 }
+      [stroke="#A89E8A"] { stroke: #6F695E }
+      [fill="#2F5D50"] { fill: #86B8A4 }
+      [stroke="#2F5D50"] { stroke: #86B8A4 }
+    }
+  </style>
   <rect x="102" y="102" width="820" height="820" rx="184" fill="#F6F4EF" stroke="#CFC8BA" stroke-width="6"/>
   <path d="M330 324C470 254 400 464 560 524C700 584 520 644 660 714" fill="none" stroke="#A89E8A" stroke-width="40" stroke-linecap="round" stroke-dasharray="2 66"/>
   <g fill="#F6F4EF" stroke="#A89E8A" stroke-width="34">

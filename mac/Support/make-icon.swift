@@ -1,10 +1,12 @@
-// Draws the Waypoint app icon. Usage: swift Support/make-icon.swift out.png
+// Draws the Waypoint app icon. Usage: swift Support/make-icon.swift out.png [dark]
 import AppKit
 
 func hex(_ v: UInt32, _ a: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: a)
 }
-let paper = hex(0xF6F4EF), edge = hex(0xE2DDD2), trail = hex(0xCFC8BA), accent = hex(0x2F5D50)
+let dark = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "dark"
+let paper = hex(dark ? 0x23211E : 0xF6F4EF), edge = hex(dark ? 0x3A3732 : 0xE2DDD2)
+let trail = hex(dark ? 0x6F695E : 0xCFC8BA), accent = hex(dark ? 0x86B8A4 : 0x2F5D50)
 
 let size = 1024
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,

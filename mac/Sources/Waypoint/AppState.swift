@@ -163,6 +163,7 @@ final class AppState: ObservableObject {
         case "theme":
             let th = WebTheme(rawValue: body["theme"] as? String ?? "light") ?? .light
             theme = th
+            NSApp.applicationIconImage = th.dockIcon
             webView.underPageBackgroundColor = th.paper
         default: break
         }
