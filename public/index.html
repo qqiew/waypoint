@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Waypoint</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%232F5D50'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/graph.css">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('wp-theme')||'light'}catch{}</script>
@@ -12,18 +12,22 @@
 <body>
 <div id="app">
   <aside id="sidebar">
-    <a class="brand" href="#/"><i></i><span>Waypoint</span></a>
-    <nav id="nav"></nav>
-    <div class="label side-title">Paths</div>
+    <div class="brand-row">
+      <a class="brand" href="#/" aria-label="Waypoint, go to Today"><img src="/icon.svg" alt="" width="32" height="32"><span>Waypoint</span></a>
+      <button class="icon-btn" data-act="side-toggle" id="side-toggle"></button>
+    </div>
+    <nav id="nav" aria-label="Main"></nav>
+    <div class="side-head"><span class="label">Paths</span><button class="icon-btn" data-act="new-path" id="new-path-btn" title="New path (n)" aria-label="New path"></button></div>
     <div id="side-paths"></div>
-    <button class="btn text newpath" data-act="new-path" id="new-path-btn">New path</button>
-    <div class="side-foot"><button class="btn text sm" data-act="theme" title="Toggle theme" id="theme-btn">Dark</button><div class="hints">n new · c chat · space timer</div></div>
+    <div class="side-foot">
+      <div id="side-level"></div>
+      <div id="side-tools"><a id="side-settings" href="#/settings"></a><button class="icon-btn" data-act="theme" id="theme-btn"></button></div>
+    </div>
   </aside>
   <div id="main">
     <header id="topbar">
       <div id="timer"></div>
       <div class="spacer"></div>
-      <div id="top-xp"></div>
       <button class="btn text" data-act="toggle-chat" id="chat-toggle">Claude</button>
     </header>
     <main id="view"></main>

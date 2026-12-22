@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+  <!-- The Mac app icon (mac/Support/make-icon.swift), with heavier lines so it reads at small sizes. -->
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="#F6F4EF" stroke="#CFC8BA" stroke-width="6"/>
+  <path d="M330 324C470 254 400 464 560 524C700 584 520 644 660 714" fill="none" stroke="#A89E8A" stroke-width="40" stroke-linecap="round" stroke-dasharray="2 66"/>
+  <g fill="#F6F4EF" stroke="#A89E8A" stroke-width="34">
+    <circle cx="330" cy="324" r="48"/>
+    <circle cx="560" cy="524" r="48"/>
+  </g>
+  <circle cx="660" cy="714" r="66" fill="#2F5D50"/>
+  <path d="M746 714V548" stroke="#2F5D50" stroke-width="34" stroke-linecap="round"/>
+  <path d="M746 548h100v96h-100z" fill="#2F5D50"/>
+</svg>

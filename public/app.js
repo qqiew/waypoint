@@ -75,14 +75,68 @@ async function delUndo(url, body, msg, after) {
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   localStorage.setItem('wp-theme', t);
-  $('#theme-btn').textContent = t === 'dark' ? 'Light' : 'Dark';
+  const b = $('#theme-btn'), tip = t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+  b.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); b.title = tip; b.setAttribute('aria-label', tip);
   if (NATIVE) post({ type: 'theme', theme: t });
+}
+
+// ---------- sidebar ----------
+function setRail(on) {
+  ls.set('wp-rail', on);
+  $('#app').classList.toggle('rail', on);
+  const b = $('#side-toggle'), tip = on ? 'Expand sidebar ([)' : 'Collapse sidebar ([)';
+  b.innerHTML = icon('panel'); b.title = tip; b.setAttribute('aria-label', tip); b.setAttribute('aria-expanded', !on);
+}
+
+// ---------- motion ----------
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.7,.2,1)';
+const rectOf = (s) => $(s)?.getBoundingClientRect();
+// Slide the highlight (a pseudo-element) from where the old active item was to the new one.
+function glide(from, sel, pseudo, flat) {
+  const el = $(sel);
+  if (!from?.width || !el || still()) return;
+  const to = el.getBoundingClientRect(), dx = from.left - to.left, dy = flat ? 0 : from.top - to.top, sx = from.width / to.width;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  el.animate([{ transform: `translate(${dx}px,${dy}px) scaleX(${sx})` }, { transform: 'none' }], { duration: 240, easing: EASE, pseudoElement: pseudo });
+}
+// Fade new content in when you navigate, but not when the same screen just refreshes.
+let shownPage = null, shownTab = null, animT = null;
+function enter(r) {
+  const page = `${r.name}/${r.slug || ''}`, tab = r.view || r.tab || '';
+  const kind = page !== shownPage ? 'anim-page' : tab !== shownTab ? 'anim-tab' : null;
+  shownPage = page; shownTab = tab;
+  if (!kind) return;
+  const v = $('#view');
+  v.classList.remove('anim-page', 'anim-tab'); void v.offsetWidth; v.classList.add(kind);
+  clearTimeout(animT); animT = setTimeout(() => v.classList.remove(kind), 320);
+}
+function switchTheme(t) {
+  const go = () => { applyTheme(t); if (route().name === 'settings') renderView(); };
+  if (document.startViewTransition && !still()) document.startViewTransition(go); else go();
+}
+function toggleModule(head, key) {
+  const sec = head.closest('.module'), body = sec.querySelector('.mbody');
+  const open = ui.closed.has(key);
+  open ? ui.closed.delete(key) : ui.closed.add(key);
+  const from = sec.classList.contains('closed') ? 0 : body.offsetHeight;
+  body.getAnimations().forEach((a) => a.cancel());
+  sec.classList.remove('closed', 'closing');
+  if (still()) { sec.classList.toggle('closed', !open); return; }
+  if (!open) sec.classList.add('closing'); // turns the chevron while the body is still shrinking
+  const to = open ? body.scrollHeight : 0;
+  body.style.overflow = 'hidden';
+  body.animate([{ height: `${from}px`, opacity: from ? 1 : 0 }, { height: `${to}px`, opacity: to ? 1 : 0 }], { duration: 220, easing: EASE });
+  // Settle on a timer, not on the animation's finish event, which can arrive after a newer click has taken over.
+  clearTimeout(body.settle);
+  body.settle = setTimeout(() => { body.getAnimations().forEach((a) => a.cancel()); body.style.overflow = ''; sec.classList.remove('closing'); sec.classList.toggle('closed', !open); }, 220);
 }
 
 // ---------- helpers ----------
 const route = () => {
   const h = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (h[0] === 'path') return { name: 'path', slug: h[1], view: ['list', 'map', 'board', 'graph'].includes(h[2]) ? h[2] : 'list' };
+  if (h[0] === 'settings') return { name: 'settings', tab: h[1] };
   return { name: h[0] || 'dashboard' };
 };
 const nav = (h) => { location.hash = h; };
@@ -102,6 +156,14 @@ const ICONS = {
   expand: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9"/>',
   collapse: '<path d="M13 6.5H9.5V3M3 9.5h3.5V13M9.5 6.5L14 2M6.5 9.5L2 14"/>',
   history: '<path d="M2.5 8a5.5 5.5 0 1 0 1.7-4M2.5 2.5v3h3M8 5v3.2l2 1.3"/>',
+  today: '<path d="M2.5 7.5L8 3l5.5 4.5M4 6.5V13h8V6.5M6.8 13V9.8h2.4V13"/>',
+  graph: '<circle cx="4" cy="4" r="1.8"/><circle cx="12" cy="6.5" r="1.8"/><circle cx="6" cy="12" r="1.8"/><path d="M5.7 4.5l4.6 1.5M4.5 5.7l1 4.6M10.7 7.8l-3.4 3"/>',
+  book: '<path d="M8 4C6.5 2.9 4.5 2.8 2.5 3.2v9c2-.4 4-.3 5.5.8 1.500-1.100 3.500-1.200 5.500-.8v-9C11.500 2.800 9.500 2.900 8 4zM8 4v9"/>',
+  sliders: '<path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/>',
+  sun: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5V3M8 13v1.5M1.500 8H3M13 8h1.500M3.400 3.400l1.100 1.100M11.500 11.500l1.100 1.100M12.600 3.400l-1.100 1.100M4.500 11.500l-1.100 1.100"/>',
+  moon: '<path d="M13 9.500A5.500 5.500 0 0 1 6.500 3a5.500 5.500 0 1 0 6.500 6.500z"/>',
+  panel: '<rect x="2" y="3" width="12" height="10" rx="1.500"/><path d="M6 3v10"/>',
+  minus: '<path d="M3.500 8h9"/>',
   sparkle: '<path d="M8 2.5l1.3 3.7 3.7 1.3-3.7 1.3L8 12.5 6.7 8.8 3 7.5l3.7-1.3z"/>',
 };
 const icon = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -121,32 +183,47 @@ const fmtDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, {
 
 // ---------- shell render ----------
 function renderAll() {
-  renderSide(); renderTop();
+  renderSide();
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|submit)$/.test(a.type) && a.value && $('#view').contains(a)) { ui.pendingRender = true; return; }
   renderView();
 }
+const ring = (p) => `<svg class="ring" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/>${p > 0 ? `<circle class="on" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="${p} 100"/>` : ''}</svg>`;
 function renderSide() {
-  const r = route();
-  const links = [['', 'Today', 'dashboard'], ['graph', 'Graph', 'graph'], ['learnings', 'Learnings', 'learnings'], ['settings', 'Settings', 'settings']];
-  $('#nav').innerHTML = links.map(([h, n, k]) => `<a href="#/${h}" class="${r.name === k ? 'on' : ''}">${n}</a>`).join('');
-  $('#side-paths').innerHTML = S.paths.map((p) => `<a class="sp ${r.slug === p.slug ? 'on' : ''}" href="#/path/${esc(p.slug)}"><div class="t"><span>${esc(p.title)}</span><span>${pct(p.progress)}%</span></div><div class="bar"><i style="width:${pct(p.progress)}%"></i></div></a>`).join('') || '<div class="dim" style="padding:6px 24px">No paths yet</div>';
-}
-function renderTop() {
-  const s = S.stats;
-  $('#top-xp').innerHTML = `<span>Level ${s.level} · ${esc(s.title)}</span><span>${s.streak}-day streak</span>`;
+  const r = route(), due = dueLearnings(Infinity).length, from = rectOf('#sidebar .side-link.on');
+  const links = [['', 'Today', 'dashboard', 'today'], ['graph', 'Graph', 'graph', 'graph'], ['learnings', 'Learnings', 'learnings', 'book']];
+  $('#nav').innerHTML = links.map(([h, n, k, ic]) => {
+    const count = k === 'learnings' && due ? due : 0;
+    return `<a class="side-link ${r.name === k ? 'on' : ''}" href="#/${h}" title="${n}${count ? ` · ${count} to review` : ''}" ${r.name === k ? 'aria-current="page"' : ''}>${icon(ic)}<span class="txt">${n}</span>${count ? `<span class="count">${count}</span>` : ''}</a>`;
+  }).join('');
+  $('#side-paths').innerHTML = S.paths.map((p) => {
+    const n = pct(p.progress);
+    return `<a class="side-link sp ${r.slug === p.slug ? 'on' : ''}" href="#/path/${esc(p.slug)}" title="${esc(p.title)} · ${n}%">${ring(n)}<span class="txt">${esc(p.title)}</span><span class="pc">${n}%</span></a>`;
+  }).join('') || '<div class="dim side-none">No paths yet</div>';
+  const s = S.stats, lp = s.span > 0 ? Math.min(100, Math.round((s.into / s.span) * 100)) : 0;
+  $('#side-level').innerHTML = `<a class="lv" href="#/settings/progress" title="Level ${s.level} · ${esc(s.title)} · ${s.streak}-day streak">
+    <span class="lv-num">${s.level}</span><span class="lv-body"><span class="lv-top"><b>${esc(s.title)}</b><span>${s.streak}-day streak</span></span><span class="bar"><i style="width:${lp}%"></i></span></span></a>`;
+  const st = $('#side-settings');
+  st.className = `side-link ${r.name === 'settings' ? 'on' : ''}`; st.title = 'Settings';
+  st.innerHTML = `${icon('sliders')}<span class="txt">Settings</span>`;
+  glide(from, '#sidebar .side-link.on', '::before');
 }
 function renderView() {
   ui.pendingRender = false;
   const r = route(), v = $('#view');
   if (r.name === 'path' && r.slug) ls.set('wp-last-path', r.slug);
-  const top = v.scrollTop;
+  const tabFrom = rectOf('#view .tabs a.on'), snavFrom = rectOf('#view .snav a.on');
+  const top = v.scrollTop, focusId = r.name === 'settings' && v.contains(document.activeElement) ? document.activeElement.id : '';
   if (r.name === 'path') v.innerHTML = pathPage(r);
   else if (r.name === 'learnings') v.innerHTML = learningsPage();
-  else if (r.name === 'settings') v.innerHTML = settingsPage();
+  else if (r.name === 'settings') v.innerHTML = settingsPage(r.tab);
   else if (r.name === 'graph') v.innerHTML = graphPage();
   else v.innerHTML = dashboard();
   v.scrollTop = top;
+  enter(r);
+  glide(tabFrom, '#view .tabs a.on', '::after', true);
+  glide(snavFrom, '#view .snav a.on', '::before');
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   const g = v.querySelector('.graph');
   if (g) mountGraph(g, S, { slug: g.dataset.slug || null, selected: ui.graphSel, onSelect: (id) => { ui.graphSel = id; renderGraphPanel(); } });
   if (ui.editing) { const el = v.querySelector('[data-editor]'); if (el) el.focus(); }
@@ -437,22 +514,89 @@ function learningsPage() {
 }
 
 // ---------- settings ----------
-function settingsPage() {
-  const s = S.settings, x = S.stats.xpTable;
-  const f = (id, label, val, min, max, step = 1) => `<div class="frow"><label for="${id}">${label}</label><div><input id="${id}" type="number" value="${esc(val)}" min="${min}" max="${max}" step="${step}"></div></div>`;
-  const models = [['sonnet', 'Sonnet: fast, uses less of your plan'], ['opus', 'Opus: most capable'], ['haiku', 'Haiku: fastest, lightest']];
-  const cur = s.model || 'sonnet';
-  const opts = (models.some(([v]) => v === cur) ? models : [...models, [cur, `Custom: ${cur}`]]).map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
-  return `<div class="page narrow"><h1>Settings</h1>
-  <div class="sec" style="margin-top:32px">${f('s-goal', 'Daily XP goal', s.dailyGoalXp, 10, 500, 5)}${f('s-work', 'Pomodoro focus (min)', s.pomoWork, 5, 90)}${f('s-break', 'Short break (min)', s.pomoBreak, 1, 30)}${f('s-long', 'Long break (min)', s.pomoLong, 5, 60)}${f('s-every', 'Long break every', s.longEvery || 4, 2, 8)}
-  <div class="frow"><label for="s-model">Claude model</label><div><select id="s-model">${opts}</select></div></div>
-  <div class="frow chk"><label for="s-commit">Version history</label><div class="ctl"><input type="checkbox" class="cb" id="s-commit" ${s.autoCommit ? 'checked' : ''}><span class="muted">Keep an undo history of your data folder (uses git)</span></div></div>
-  <div class="settings-actions"><button class="btn primary" data-act="save-settings">Save settings</button></div></div>
-  <div class="sec">${head('Data folder')}<div style="padding-top:12px"><code>${esc(S.dataDir)}</code><div class="dim" style="margin-top:4px">Plain markdown files. Edit them anywhere; Waypoint updates live.</div>
-  ${/\/(Desktop|Documents|Downloads)\//.test(S.dataDir) ? '<div class="dim" style="margin-top:8px">macOS protects this folder, so it may ask Waypoint for access after updates. A folder like ~/Waypoint avoids that.</div>' : ''}
-  ${NATIVE ? '<div class="row" style="margin-top:12px;display:flex;gap:8px"><button class="btn" data-act="data-change">Change…</button><button class="btn text" data-act="data-reveal">Reveal in Finder</button></div>' : '<div class="dim" style="margin-top:8px">Run with WAYPOINT_DATA=/path/to/folder to use another folder.</div>'}</div></div>
-  <div class="sec">${head('How XP works')}<div class="dim" style="padding:12px 0 4px">Level N starts at 50·N·(N−1) XP.</div><table class="xp">${[['#easy task', x.easy], ['#short task', x.short], ['Other task', x.normal], ['#deep task', x.deep], ['Pomodoro (25 min)', x.pomodoro], ['Learning logged', x.learning], ['Path completed', x.pathComplete]].map(([a, b]) => `<tr><td>${a}</td><td>+${b} XP</td></tr>`).join('')}</table></div></div>`;
+const LIMITS = { dailyGoalXp: [10, 500], pomoWork: [1, 120], pomoBreak: [1, 30], pomoLong: [1, 60], longEvery: [2, 8] };
+const TABS = [['general', 'General'], ['timer', 'Timer'], ['claude', 'Claude'], ['data', 'Data'], ['progress', 'XP & levels'], ['keys', 'Shortcuts']];
+const RHYTHMS = [['Short', 15, 3, 10], ['Classic', 25, 5, 15], ['Deep', 50, 10, 30]];
+const MODELS = [['sonnet', 'Sonnet', 'Fast, and uses less of your plan.'], ['opus', 'Opus', 'Most capable. Uses more of your plan.'], ['haiku', 'Haiku', 'Fastest and lightest.']];
+const sRow = (label, hint, control, id) => `<div class="srow"><div class="sl">${id ? `<label for="${id}">${label}</label>` : `<span>${label}</span>`}${hint ? `<small>${hint}</small>` : ''}</div><div class="sc">${control}</div></div>`;
+function stepper(key, unit, step, name) {
+  const v = S.settings[key] ?? 4, [min, max] = LIMITS[key];
+  const btn = (dir, ic, word) => `<button id="s-${key}-${word}" data-act="step" data-key="${key}" data-d="${dir * step}" aria-label="${word} ${name}" ${(dir < 0 ? v <= min : v >= max) ? 'disabled' : ''}>${icon(ic, 14)}</button>`;
+  return `<div class="stepper">${btn(-1, 'minus', 'Decrease')}<input id="s-${key}" type="number" data-set="${key}" value="${esc(v)}" min="${min}" max="${max}">${btn(1, 'plus', 'Increase')}</div><span class="unit">${unit}</span>`;
 }
+const SETTINGS_TABS = {
+  general() {
+    const s = S.settings, theme = document.documentElement.dataset.theme;
+    const themes = [['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button id="s-theme-${k}" class="swatch ${theme === k ? 'on' : ''}" data-act="set-theme" data-theme-name="${k}" aria-pressed="${theme === k}"><span class="pv" data-theme="${k}"><i></i><b></b><b></b><b></b></span><span>${n}</span></button>`).join('');
+    const goals = [30, 60, 100, 150].map((g) => `<button id="s-goal-${g}" class="chip ${s.dailyGoalXp === g ? 'on' : ''}" data-act="set" data-key="dailyGoalXp" data-v="${g}" aria-pressed="${s.dailyGoalXp === g}">${g}</button>`).join('');
+    return sRow('Appearance', '', `<div class="swatches">${themes}</div>`)
+      + sRow('Daily goal', 'XP to earn each day. A short task is worth about 10.', `${stepper('dailyGoalXp', 'XP', 5, 'daily goal')}<div class="chips">${goals}</div>`, 's-dailyGoalXp');
+  },
+  timer() {
+    const s = S.settings;
+    const presets = RHYTHMS.map(([n, w, b, l]) => { const on = s.pomoWork === w && s.pomoBreak === b && s.pomoLong === l; return `<button id="s-rhythm-${w}" class="chip ${on ? 'on' : ''}" data-act="rhythm" data-w="${w}" data-b="${b}" data-l="${l}" aria-pressed="${on}">${n} <span>${w}/${b}</span></button>`; }).join('');
+    return sRow('Rhythm', 'Pick a preset, or set each length below.', `<div class="chips">${presets}</div>`)
+      + sRow('Focus', '', stepper('pomoWork', 'min', 5, 'focus length'), 's-pomoWork')
+      + sRow('Short break', '', stepper('pomoBreak', 'min', 1, 'short break'), 's-pomoBreak')
+      + sRow('Long break', '', stepper('pomoLong', 'min', 5, 'long break'), 's-pomoLong')
+      + sRow('Long break after', '', stepper('longEvery', 'focus sessions', 1, 'sessions before a long break'), 's-longEvery');
+  },
+  claude() {
+    const cur = S.settings.model || 'sonnet';
+    const list = MODELS.some(([v]) => v === cur) ? MODELS : [...MODELS, [cur, 'Custom', cur]];
+    return `<fieldset class="choices"><legend>Model used by the coach panel</legend>${list.map(([v, n, d]) => `<label class="choice"><input type="radio" name="model" id="s-model-${esc(v)}" data-set="model" value="${esc(v)}" ${v === cur ? 'checked' : ''}><span><b>${esc(n)}</b><small>${esc(d)}</small></span></label>`).join('')}</fieldset>
+    <p class="dim">The coach runs through your Claude Code login, so no API key is needed.</p>`;
+  },
+  data() {
+    const protectedDir = /\/(Desktop|Documents|Downloads)\//.test(S.dataDir);
+    return sRow('Data folder', 'Plain markdown files. Edit them anywhere; Waypoint updates live.', `<code class="path-box">${esc(S.dataDir)}</code>
+      ${NATIVE ? '<div class="btns"><button class="btn" data-act="data-change">Change folder…</button><button class="btn text" data-act="data-reveal">Reveal in Finder</button></div>' : '<small class="dim">Run with WAYPOINT_DATA=/path/to/folder to use another folder.</small>'}
+      ${protectedDir ? '<small class="dim">macOS protects this folder, so it may ask Waypoint for access after updates. A folder like ~/Waypoint avoids that.</small>' : ''}`)
+      + sRow('Version history', 'Keeps an undo history of your data folder, using git.', `<input type="checkbox" class="switch" role="switch" id="s-autoCommit" data-set="autoCommit" ${S.settings.autoCommit ? 'checked' : ''}>`, 's-autoCommit');
+  },
+  progress() {
+    const s = S.stats, x = s.xpTable;
+    return `<div class="lvl-card"><div class="lvl">Level ${s.level} · ${esc(s.title)}</div><div class="dim">${s.totalXp} XP in total · ${s.next - s.totalXp} to level ${s.level + 1} · level N starts at 50·N·(N−1) XP</div></div>
+    <table class="xp">${[['#easy task', x.easy], ['#short task', x.short], ['Other task', x.normal], ['#deep task', x.deep], ['Pomodoro (25 min)', x.pomodoro], ['Learning logged', x.learning], ['Path completed', x.pathComplete]].map(([a, b]) => `<tr><td>${a}</td><td>+${b} XP</td></tr>`).join('')}</table>`;
+  },
+  keys() {
+    const rows = (list) => `<table class="xp keys">${list.map(([a, k]) => `<tr><td>${a}</td><td>${k.map((c) => `<kbd>${c}</kbd>`).join(' ')}</td></tr>`).join('')}</table>`;
+    return rows([['New path', ['N']], ['Start or pause the timer', ['Space']], ['Open or close Claude', ['C']], ['Claude fullscreen', ['F']], ['Collapse the sidebar', ['[']], ['Write a learning (on Learnings)', ['/']], ['Close or cancel', ['Esc']]])
+      + (NATIVE ? `<div class="label keys-head">Mac menu</div>${rows([['Today', ['⌘', '1']], ['Learnings', ['⌘', '2']], ['Toggle Claude', ['⌘', 'K']], ['Settings', ['⌘', ',']], ['Start or pause the timer', ['⌥', '⌘', 'P']], ['Reload', ['⌘', 'R']]])}` : '');
+  },
+};
+function settingsPage(tab) {
+  const cur = TABS.some(([k]) => k === tab) ? tab : 'general';
+  return `<div class="page settings"><div class="shead"><h1>Settings</h1><span class="saved ${Date.now() - (ui.savedAt || 0) < 2000 ? 'show' : ''}" role="status">Saved</span></div>
+  <div class="sgrid"><nav class="snav" aria-label="Settings sections">${TABS.map(([k, n]) => `<a href="#/settings/${k}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
+  <section class="spanel"><h2>${TABS.find(([k]) => k === cur)[1]}</h2>${SETTINGS_TABS[cur]()}</section></div></div>`;
+}
+// Settings save as you change them. Saves run one at a time so quick clicks can't overwrite each other.
+let saving = Promise.resolve(), savedT = null;
+function saveSettings(patch) {
+  Object.assign(S.settings, patch);
+  saving = saving.then(async () => {
+    try {
+      await api('/api/settings', patch);
+      if (Object.keys(patch).some((k) => k.startsWith('pomo')) && !T.running) { T.left = 0; saveT(); }
+      ui.savedAt = Date.now();
+    } catch { /* api() already showed why */ }
+    await refresh();
+    renderTimer(); pushTimer();
+    clearTimeout(savedT); savedT = setTimeout(() => $('.saved')?.classList.remove('show'), 2000);
+  }).catch(() => {});
+  return saving;
+}
+document.addEventListener('change', (e) => {
+  const t = e.target, k = t.dataset?.set;
+  if (!k) return;
+  if (t.type === 'checkbox') return saveSettings({ [k]: t.checked });
+  if (t.type === 'radio') return saveSettings({ [k]: t.value });
+  const [min, max] = LIMITS[k], n = Math.round(Number(t.value));
+  if (!t.value || !Number.isFinite(n)) { t.value = S.settings[k]; return; }
+  t.value = Math.min(max, Math.max(min, n));
+  saveSettings({ [k]: +t.value });
+});
 
 // ---------- modals ----------
 function modal(html, wide) {
@@ -721,10 +865,10 @@ document.addEventListener('click', async (e) => {
   try {
     if (a === 'toggle') { e.stopPropagation(); const p = pathBySlug(d.slug), t = p.modules.flatMap((m) => m.tasks).find((x) => x.id === d.id); if (t.status !== 'done') detachIf(d.slug, d.id); await act('/api/task', { slug: d.slug, id: d.id, action: 'status', value: t.status === 'done' ? 'todo' : 'done' }); }
     else if (a === 'status') { if (d.status === 'done') detachIf(d.slug, d.id); await act('/api/task', { slug: d.slug, id: d.id, action: 'status', value: d.status }); }
-    else if (a === 'theme') applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    else if (a === 'theme') switchTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     else if (a === 'new-path') newPathModal();
     else if (a === 'toggle-chat') setChat(!chatOpen());
-    else if (a === 'collapse') { if (e.target.closest('button')) return; ui.closed.has(d.key) ? ui.closed.delete(d.key) : ui.closed.add(d.key); renderView(); }
+    else if (a === 'collapse') { if (e.target.closest('button')) return; toggleModule(el, d.key); }
     else if (a === 'edit') { e.stopPropagation(); ui.editing = ui.editing === d.ed ? null : d.ed; if (d.ed.startsWith('mnote')) ui.closed.delete(route().slug + d.ed.slice(6)); renderView(); }
     else if (a === 'cancel-ed') { ui.editing = null; renderView(); }
     else if (a === 'save-ed') await saveEditor($('[data-editor]'));
@@ -764,10 +908,11 @@ document.addEventListener('click', async (e) => {
     else if (a === 'map-node') { ui.panelMod = d.mod; renderView(); }
     else if (a === 'close-panel') { ui.panelMod = null; renderView(); }
     else if (a === 'add-learning') await addLearning();
-    else if (a === 'save-settings') {
-      await api('/api/settings', { dailyGoalXp: +$('#s-goal').value, pomoWork: +$('#s-work').value, pomoBreak: +$('#s-break').value, pomoLong: +$('#s-long').value, longEvery: +$('#s-every').value, model: $('#s-model').value || 'sonnet', autoCommit: $('#s-commit').checked });
-      toast('Settings saved'); T.left = 0; saveT(); await refresh();
-    }
+    else if (a === 'side-toggle') setRail(!$('#app').classList.contains('rail'));
+    else if (a === 'set-theme') switchTheme(d.themeName);
+    else if (a === 'set') await saveSettings({ [d.key]: +d.v });
+    else if (a === 'step') { const [min, max] = LIMITS[d.key]; await saveSettings({ [d.key]: Math.min(max, Math.max(min, (S.settings[d.key] ?? 4) + +d.d)) }); }
+    else if (a === 'rhythm') await saveSettings({ pomoWork: +d.w, pomoBreak: +d.b, pomoLong: +d.l });
     else if (a === 'np-blank') { const title = $('#np-title').value.trim(); if (!title) return toast('Give it a title', 'err'); const { slug } = await api('/api/path', { title, goal: $('#np-goal').value, why: $('#np-why').value }); closeModal(); await refresh(); nav(`#/path/${slug}`); }
     else if (a === 'np-gen') {
       const topic = $('#g-topic').value.trim(); if (!topic) return toast('Enter a topic', 'err');
@@ -844,8 +989,10 @@ document.addEventListener('keydown', async (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === ' ' && t.closest?.('.settings button')) return;
   if (e.key === 'n') { e.preventDefault(); newPathModal(); }
   else if (e.key === 'c') setChat(!chatOpen());
+  else if (e.key === '[') setRail(!$('#app').classList.contains('rail'));
   else if (e.key === 'f' && chatOpen()) setChatFull(!CH.full);
   else if (e.key === ' ') { e.preventDefault(); tToggle(); }
   else if (e.key === '/' && route().name === 'learnings') { e.preventDefault(); $('#learn-in')?.focus(); }
@@ -871,7 +1018,7 @@ document.addEventListener('drop', async (e) => {
   if (t && t.status !== c.dataset.col) await act('/api/task', { slug: c.dataset.slug, id, action: 'status', value: c.dataset.col });
 });
 
-window.addEventListener('hashchange', () => { ui.editing = null; ui.panelMod = null; renderSide(); renderTop(); renderView(); if (chatOpen()) renderChat(); $('#view').scrollTop = 0; });
+window.addEventListener('hashchange', () => { ui.editing = null; ui.panelMod = null; renderSide(); renderView(); if (chatOpen()) renderChat(); $('#view').scrollTop = 0; });
 
 // ---------- boot ----------
 let rt = null;
@@ -881,7 +1028,8 @@ function connectEvents() {
   es.addEventListener('claude', (ev) => { try { const b = JSON.parse(ev.data).busy; if (!b) clearTimeout(rt), (rt = setTimeout(() => refresh().catch(() => {}), 200)); } catch {} });
 }
 applyTheme(document.documentElement.dataset.theme || 'light');
-$('#new-path-btn').innerHTML = icon('plus', 14) + 'New path';
+$('#new-path-btn').innerHTML = icon('plus', 14);
+setRail(ls.get('wp-rail', false));
 $('#chat-toggle').innerHTML = icon('sparkle', 14) + 'Claude';
 await refresh();
 renderTimer();
