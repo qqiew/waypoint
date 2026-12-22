@@ -182,7 +182,7 @@ input.cb.doing::after{content:"";width:5px;height:5px;border-radius:1px;backgrou
 
 /* roadmap */
 .roadmap{display:flex;flex-wrap:wrap;gap:32px 48px;align-items:flex-start;margin-top:24px}
-.roadmap svg{flex:1 1 360px;width:100%;max-width:480px;min-width:320px;height:auto;display:block;overflow:visible}
+.roadmap>svg{flex:1 1 360px;width:100%;max-width:480px;min-width:320px;height:auto;display:block;overflow:visible}
 .node{cursor:pointer}
 .rm-title{font:500 15px var(--serif);fill:var(--ink)}
 .rm-sub{font:12px var(--ui);fill:var(--muted);font-variant-numeric:tabular-nums}
