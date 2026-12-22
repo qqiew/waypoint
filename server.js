@@ -11,6 +11,7 @@ import { computeStats } from './lib/stats.js';
 import * as claude from './lib/claude.js';
 import * as v from './lib/validate.js';
 import { store as chatStore } from './lib/chats.js';
+import { refusal } from './lib/guard.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.resolve(process.env.WAYPOINT_DATA || path.join(ROOT, 'data'));
@@ -362,6 +363,8 @@ async function handleChat(req, res) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    const refused = refusal(req, PORT);
+    if (refused) return json(res, 403, { error: refused });
     if (url.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write('event: hello\ndata: {}\n\n');

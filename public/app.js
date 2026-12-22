@@ -303,15 +303,15 @@ function dashboard() {
 setInterval(() => { const el = document.querySelector('.up-left'); if (el && S && T.running) el.textContent = fmt(remaining()); }, 1000);
 
 // ---------- path page ----------
-function annHtml(notes) {
-  return notes.map((n) => `<div class="ann"><span>${esc(n.text)}</span><button title="Delete annotation" aria-label="Delete annotation" data-act="del-note" data-line="${n.line}">${icon('close', 12)}</button></div>`).join('');
+function annHtml(slug, notes) {
+  return notes.map((n) => `<div class="ann"><span>${esc(n.text)}</span><button title="Delete annotation" aria-label="Delete annotation" data-act="del-note" data-slug="${esc(slug)}" data-line="${n.line}">${icon('close', 12)}</button></div>`).join('');
 }
 function taskRow(slug, t) {
   const done = t.status === 'done', ed = ui.editing, a = `data-slug="${esc(slug)}" data-id="${esc(t.id)}"`;
   return `<div class="task ${done ? 'done' : ''}" style="margin-left:${t.depth * 24}px">
     <input type="checkbox" class="cb ${t.status === 'doing' ? 'doing' : ''}" data-act="toggle" ${a} ${done ? 'checked' : ''}>
     <div class="tt"><div class="ttl"><span class="name">${titleHtml(t.title)}</span>${t.status === 'doing' ? `<button class="doing-tag" data-act="status" data-status="todo" ${a} title="Click to reset">in progress</button>` : ''}${metaHtml(t)}${linksHtml(t)}</div>
-    ${annHtml(t.notes)}
+    ${annHtml(slug, t.notes)}
     ${ed === 'note:' + t.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Annotation… (Cmd/Ctrl+Enter to save)" data-save="note" ${a}></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
     ${ed === 'sub:' + t.id ? `<div class="inline-form"><input data-editor placeholder="Subtask title, e.g. Read intro ~5m #easy" data-save="subtask" ${a}><div class="row"><button class="btn sm primary" data-act="save-ed">Add</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
     </div>
@@ -322,7 +322,7 @@ function taskRow(slug, t) {
 function listView(p) {
   return p.modules.map((m) => `<section class="module ${ui.closed.has(p.slug + m.id) ? 'closed' : ''}">
     <div class="mhead" data-act="collapse" data-key="${esc(p.slug + m.id)}"><h3>${esc(m.title)}</h3>${ib('pencil', 'Add module annotation', `data-act="edit" data-ed="mnote:${esc(m.id)}"`)}<span class="cnt">${m.done}/${m.total}</span><span class="chev">${icon('chevron')}</span></div>
-    <div class="mbody">${annHtml(m.notes)}
+    <div class="mbody">${annHtml(p.slug, m.notes)}
     ${ui.editing === 'mnote:' + m.id ? `<div class="inline-form"><textarea data-editor rows="2" placeholder="Module annotation… (Cmd/Ctrl+Enter)" data-save="mnote" data-slug="${esc(p.slug)}" data-id="${esc(m.id)}"></textarea><div class="row"><button class="btn sm primary" data-act="save-ed">Save</button><button class="btn sm text" data-act="cancel-ed">Cancel</button></div></div>` : ''}
     ${m.tasks.map((t) => taskRow(p.slug, t)).join('')}
     <div class="addrow"><input placeholder="Add a task…" title="e.g. Read chapter 2 ~15m #short" data-addtask="${esc(m.id)}" data-slug="${esc(p.slug)}"></div></div></section>`).join('')
@@ -358,7 +358,7 @@ function mapView(p) {
   }).join('');
   const flag = `<g transform="translate(${W / 2 - 7} ${fy - 11})"><path d="M1 0v24" stroke="var(--ink-2)" stroke-width="1.5" stroke-linecap="round"/><rect x="1" y="0" width="12" height="9" fill="var(--accent)"/></g>`;
   const sel = p.modules.find((m) => m.id === ui.panelMod);
-  const panel = sel ? `<div class="sidepanel"><div class="ph"><h3>${esc(sel.title)}</h3>${ib('close', 'Close', 'data-act="close-panel"')}</div>${annHtml(sel.notes)}<div>${sel.tasks.map((t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${titleHtml(t.title)}${annHtml(t.notes)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`).join('')}</div></div>` : `<div class="sidepanel hint">Select a stop on the trail to see its tasks.</div>`;
+  const panel = sel ? `<div class="sidepanel"><div class="ph"><h3>${esc(sel.title)}</h3>${ib('close', 'Close', 'data-act="close-panel"')}</div>${annHtml(p.slug, sel.notes)}<div>${sel.tasks.map((t) => `<div class="item" style="margin-left:${t.depth * 16}px"><input type="checkbox" class="cb" data-act="toggle" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''}><div class="grow ${t.status === 'done' ? 'muted' : ''}">${titleHtml(t.title)}${annHtml(p.slug, t.notes)}</div><span class="acts">${ib('play', 'Start pomodoro', `data-act="pomo-task" data-slug="${esc(p.slug)}" data-id="${esc(t.id)}"`)}</span></div>`).join('')}</div></div>` : `<div class="sidepanel hint">Select a stop on the trail to see its tasks.</div>`;
   return `<div class="roadmap"><svg viewBox="0 0 ${W} ${H}">${lines}${nodes}${flag}
     <text class="rm-goal" x="${W / 2}" y="${fy + 44}" text-anchor="middle">${esc((p.meta.goal || 'Goal').slice(0, 56))}</text></svg>${panel}</div>`;
 }
@@ -371,7 +371,7 @@ function pathPage(r) {
     <div class="pprog"><div class="bar big"><i style="width:${pct(p.progress)}%"></i></div><span>${p.done} of ${p.total} · ${pct(p.progress)}%</span></div>
     <div class="tabs">${[['list', 'List'], ['map', 'Roadmap'], ['graph', 'Graph'], ['board', 'Board']].map(([k, n]) => `<a href="${base}${k}" class="${r.view === k ? 'on' : ''}">${n}</a>`).join('')}</div>
     ${p.error ? `<div class="perr">Parse error: ${esc(p.error)}</div>` : ''}
-    ${(p.notes || []).length ? `<div style="margin-top:16px">${annHtml(p.notes)}</div>` : ''}
+    ${(p.notes || []).length ? `<div style="margin-top:16px">${annHtml(p.slug, p.notes)}</div>` : ''}
     ${r.view === 'graph' ? graphBox(p.slug) : r.view === 'map' ? mapView(p) : r.view === 'board' ? boardView(p) : listView(p)}</div>`;
 }
 
@@ -389,7 +389,7 @@ function graphPanel() {
   const open = `<a class="more" href="#/path/${esc(p.slug)}">Open path</a>`;
   if (kind === 'path') return `<div class="ph"><h3>${esc(p.title)}</h3></div><p class="muted small">${esc(p.meta.goal || '')}</p><div class="pprog"><div class="bar"><i style="width:${pct(p.progress)}%"></i></div><span>${p.done} of ${p.total}</span></div>${open}`;
   if (kind === 'mod') { const m = p.modules.find((x) => x.id === rest); if (!m) return ''; return `<div class="ph"><h3>${esc(m.title)}</h3></div><div class="label">${esc(p.title)} · ${m.done} of ${m.total}</div>${m.tasks.map(tRow).join('')}${open}`; }
-  if (kind === 'task') { const m = p.modules.find((x) => x.tasks.some((t) => t.id === rest)), t = m?.tasks.find((x) => x.id === rest); if (!t) return ''; return `<div class="label">${esc(p.title)} · ${esc(m.title)}</div>${tRow(t)}${annHtml(t.notes)}${open}`; }
+  if (kind === 'task') { const m = p.modules.find((x) => x.tasks.some((t) => t.id === rest)), t = m?.tasks.find((x) => x.id === rest); if (!t) return ''; return `<div class="label">${esc(p.title)} · ${esc(m.title)}</div>${tRow(t)}${annHtml(p.slug, t.notes)}${open}`; }
   if (kind === 'learn') { const l = S.learnings.find((x) => String(x.line) === rest); if (!l) return ''; return `<div class="label">Learning · ${esc(fmtDate(l.date))}</div><p class="serif" style="font-size:16px">${esc(l.text)}</p><a class="more" href="#/learnings">All learnings</a>`; }
   return '';
 }
@@ -728,7 +728,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'edit') { e.stopPropagation(); ui.editing = ui.editing === d.ed ? null : d.ed; if (d.ed.startsWith('mnote')) ui.closed.delete(route().slug + d.ed.slice(6)); renderView(); }
     else if (a === 'cancel-ed') { ui.editing = null; renderView(); }
     else if (a === 'save-ed') await saveEditor($('[data-editor]'));
-    else if (a === 'del-note') await delUndo('/api/note/delete', { slug: route().slug, line: Number(d.line) }, 'Note deleted');
+    else if (a === 'del-note') await delUndo('/api/note/delete', { slug: d.slug, line: Number(d.line) }, 'Note deleted');
     else if (a === 'del-task') { if (await confirmModal('Delete this task (and its subtasks/notes)?')) { detachIf(d.slug, d.id, true); await delUndo('/api/task', { slug: d.slug, id: d.id, action: 'delete' }, 'Task deleted'); } }
     else if (a === 'pomo-task') await startPomoOn(d.slug, d.id);
     else if (a === 'start-next') await startNext();

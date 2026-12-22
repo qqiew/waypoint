@@ -14,7 +14,7 @@ const base = `http://127.0.0.1:${PORT}`;
 let server;
 
 const call = async (method, url, body) => {
-  const r = await fetch(base + url, { method, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+  const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
   return { status: r.status, json: await r.json() };
 };
 const post = (url, body) => call('POST', url, body);

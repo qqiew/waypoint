@@ -91,8 +91,13 @@ with its working directory set to `data/`. That means:
 
 - It bills against your Claude subscription, not Console API credits.
   `ANTHROPIC_API_KEY` is removed from the child process on purpose.
-- Claude can only use Read/Write/Edit/Glob/Grep plus web search/fetch. Bash is off.
+- Claude can only use Read/Write/Edit/Glob/Grep plus web search/fetch. It runs
+  with `--restricted`, so file tools can't leave the data folder, there is no
+  shell, and your own Claude Code settings and MCP servers are not loaded.
+  This needs a current Claude Code (`claude update`).
 - It follows `data/CLAUDE.md`, which documents the file format.
+- The server only answers its own page: requests from other websites or host
+  names are refused (`lib/guard.js`).
 - The model defaults to **Sonnet** to save usage; change it in Settings.
 - The conversation is resumed across messages until you click *New chat*.
 
